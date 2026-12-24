@@ -37,3 +37,6 @@ coverage/
 .idea
 .DS_Store
 *.sw?
+
+# Uploaded files and local storage
+data/
