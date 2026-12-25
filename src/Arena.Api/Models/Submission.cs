@@ -25,6 +25,6 @@ public class Submission
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? ScoredAt { get; set; }
 
-    public DateTime? LockedUntil { get; set; }         // worker's lease (step 10)
+    public DateTime? LockedUntil { get; set; }        
     public int AttemptCount { get; set; }
 }
