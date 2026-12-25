@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Arena.Api/Arena.Api.csproj" />
+    <Project Path="src/Arena.Scoring/Arena.Scoring.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Arena.Scoring.Tests/Arena.Scoring.Tests.csproj" />
+  </Folder>
+</Solution>
