@@ -62,6 +62,8 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     await Seeder.SeedAsync(scope.ServiceProvider, app.Configuration);
+    if (app.Environment.IsDevelopment())
+        await Seeder.SeedDemoAsync(scope.ServiceProvider, app.Configuration);
 }
 
 // Configure the HTTP request pipeline.
