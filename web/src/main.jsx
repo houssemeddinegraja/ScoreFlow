@@ -754,7 +754,7 @@ function HomeView({ fxEnabled, navigate, requireAuth, showToast }) {
           <div>
             <span className="hero-eyebrow">
               <span className="hero-eyebrow-pip" aria-hidden="true" />
-              Competition Arena · live CSV scoring
+              Proving ground · live CSV scoring
             </span>
             <h1 className="hero-title">
               <span className="hero-title-line">Predict sharp.</span>
@@ -1145,7 +1145,7 @@ function CompetitionsView({ compState, onRetry, onOpenComp }) {
       <div className="arena-container">
         <div className="section-header">
           <div>
-            <span className="section-kicker">Arena directory</span>
+            <span className="section-kicker">ScoreFlow directory</span>
             <h1 className="section-title">Active Competitions</h1>
             <p className="section-sub">
               Pick a competition to open its dedicated live Score Line leaderboard alongside the
@@ -1163,7 +1163,7 @@ function CompetitionsView({ compState, onRetry, onOpenComp }) {
         {compState.status === "loading" ? (
           <div className="page-state-card">
             <span className="status-spinner status-spinner--brand" aria-hidden="true" />
-            <span>Loading competitions from Arena API…</span>
+            <span>Loading competitions from ScoreFlow API…</span>
           </div>
         ) : compState.status === "error" ? (
           <div className="page-state-card is-error">
@@ -1596,7 +1596,7 @@ function CompetitionDetailView({
                   ? isPrivate
                     ? "Sample private split"
                     : "Sample public split"
-                  : "Live from the Arena API"
+                  : "Live from the ScoreFlow API"
               }
               hoveredTeamId={hoveredTeamId}
               onHoverTeam={setHoveredTeamId}
@@ -2055,7 +2055,7 @@ export default function ArenaShowcase() {
                 <circle cx="21" cy="9" r="2.2" fill="#BA5EA0" />
               </svg>
             </span>
-            ARENA
+            ScoreFlow
           </button>
 
           <nav className="nav-links" aria-label="Primary navigation">
@@ -2145,7 +2145,7 @@ export default function ArenaShowcase() {
                   }
                 >
                   <span className="btn-dot" aria-hidden="true" />
-                  Join Arena
+                  Join ScoreFlow
                 </MagneticButton>
               </>
             )}
@@ -2197,14 +2197,14 @@ export default function ArenaShowcase() {
         <div className="arena-container footer-inner">
           <div className="footer-top">
             <div>
-              <h2 className="footer-wordmark">ARENA</h2>
+              <h2 className="footer-wordmark">ScoreFlow</h2>
               <p className="footer-tagline">
                 Local competition platform wired to ASP.NET Core, PostgreSQL, and live CSV
                 scoring.
               </p>
               <span className="footer-electric-pill">
                 <span className="fx-indicator" aria-hidden="true" />
-                Live Arena Build
+                Live ScoreFlow Build
               </span>
             </div>
 
@@ -2283,7 +2283,7 @@ export default function ArenaShowcase() {
           </div>
 
           <div className="footer-bottom">
-            <span>Arena competition platform · AINS Edition V</span>
+            <span>ScoreFlow competition platform · AINS Edition V</span>
             <span>Clash Display + Archivo · Reduced-motion safe</span>
           </div>
         </div>
@@ -2305,7 +2305,7 @@ export default function ArenaShowcase() {
                 setAuthModal({
                   open: true,
                   mode: "login",
-                  reason: "Welcome back — sign in to your Arena account.",
+                  reason: "Welcome back — sign in to your ScoreFlow account.",
                   pendingAction: null,
                 })
               }
