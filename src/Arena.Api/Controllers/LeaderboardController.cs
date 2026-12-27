@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 using Arena.Api.Data;
 using Arena.Api.Dtos;
 using Arena.Api.Models;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arena.Api.Controllers;
