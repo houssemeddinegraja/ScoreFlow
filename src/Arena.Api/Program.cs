@@ -1,6 +1,7 @@
 using Arena.Api.Data;
 using Arena.Api.Models;
 using Arena.Api.Services;
+using Arena.Api.Workers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -14,12 +15,15 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
+
+builder.Services.AddHostedService<ScoringWorker>();
 
 builder.Services.AddIdentity<AppUser, IdentityRole>(
     options =>
