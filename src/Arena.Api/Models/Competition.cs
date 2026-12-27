@@ -17,7 +17,7 @@ namespace Arena.Api.Models
         public DateTime StartsAt { get; set; }
         public DateTime EndsAt { get; set; }
         public int DailyLimit { get; set; } = 5;
-        public string Status { get; set; } = CompetitionStatus.Draft.ToString();
+        public CompetitionStatus Status { get; set; } = CompetitionStatus.Draft;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public List<CompetitionFile> Files { get; set; } = new();
