@@ -14,8 +14,9 @@
 
 </div>
 
-<!-- Add a screenshot: save it as docs/screenshot.png, then uncomment the next line. -->
-<!-- ![ScoreFlow](docs/screenshot.png) -->
+![ScoreFlow](docs/Screenshot_20261227_220450.png)
+![ScoreFlow](docs/Screenshot_20261227_220517.png)
+![ScoreFlow](docs/Screenshot_20261227_220535.png)
 
 ---
 
