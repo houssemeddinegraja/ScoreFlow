@@ -2,7 +2,7 @@
 
 # ScoreFlow
 
-### A mini Kaggle: host competitions, submit predictions, get scored in the background, climb the leaderboard.
+### A prediction competition platform: host a challenge, submit predictions, get scored in the background, climb the leaderboard.
 
 ![.NET](https://img.shields.io/badge/.NET-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
