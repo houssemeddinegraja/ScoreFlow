@@ -1,6 +1,6 @@
 /* ==========================================================================
-   ArenaShowcase.css
-   AINS Edition V palette · Clash Display + Archivo · Zero backend showcase
+   app.css
+   AINS Edition V palette · Clash Display + Archivo
    ========================================================================== */
 
 @import url("https://api.fontshare.com/v2/css?f[]=clash-display@500,600,700&display=swap");
@@ -42,6 +42,9 @@
   --radius-pill: 999px;
   --shadow-soft: 0 12px 32px -12px rgba(77, 39, 124, 0.14);
   --shadow-float: 0 24px 60px -18px rgba(30, 19, 43, 0.24);
+
+  /* Workspace side panel width */
+  --panel-w: 372px;
 
   /* Motion curves */
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
@@ -96,6 +99,10 @@ body {
   margin: 0 auto;
 }
 
+.arena-container--wide {
+  width: min(1380px, calc(100% - 48px));
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -126,7 +133,7 @@ a {
   outline-color: var(--accent-electric);
 }
 
-/* Scroll Reveal */
+/* Scroll Reveal & Page Enter */
 .arena-reveal {
   opacity: 0;
   transform: translateY(24px);
@@ -137,6 +144,15 @@ a {
 .arena-calm .arena-reveal {
   opacity: 1;
   transform: translateY(0);
+}
+
+.page-shell {
+  padding: 120px 0 88px;
+  min-height: calc(100vh - 280px);
+}
+
+.page-enter {
+  animation: fadeSlideUp 0.45s var(--ease-out-expo) both;
 }
 
 /* 3. Custom Dual-Layer Physics Cursor
@@ -289,17 +305,6 @@ a {
   border-color: var(--brand);
 }
 
-.btn-electric {
-  background: var(--accent-electric);
-  color: var(--brand-deep);
-  font-weight: 700;
-}
-
-.btn-electric:hover {
-  background: #9cfff0;
-  box-shadow: 0 0 24px rgba(127, 255, 235, 0.35);
-}
-
 .btn-ghost {
   background: transparent;
   color: var(--text);
@@ -314,6 +319,28 @@ a {
 .btn-sm {
   padding: 8px 16px;
   font-size: 13px;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-secondary:disabled {
+  border-style: dashed;
+  color: var(--text-muted);
+  background: rgba(235, 220, 233, 0.25);
+}
+
+.btn-secondary:disabled:hover {
+  border-color: var(--border-control);
+  background: rgba(235, 220, 233, 0.25);
+}
+
+.arena-root.arena-custom-cursor .btn:disabled {
+  cursor: not-allowed;
 }
 
 /* 5. Floating Navbar
@@ -348,7 +375,7 @@ a {
 }
 
 .arena-nav.is-scrolled {
-  background: rgba(252, 251, 252, 0.86);
+  background: rgba(252, 251, 252, 0.88);
   border-color: var(--border-subtle);
   box-shadow: 0 12px 32px -18px rgba(77, 39, 124, 0.25);
   backdrop-filter: blur(14px);
@@ -358,6 +385,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  padding: 0;
   font-family: var(--font-display);
   font-size: 21px;
   font-weight: 700;
@@ -391,6 +419,12 @@ a {
 .nav-link:hover {
   color: var(--brand);
   background: rgba(235, 220, 233, 0.5);
+}
+
+.nav-link.is-active {
+  color: var(--brand);
+  background: var(--surface);
+  font-weight: 700;
 }
 
 .nav-actions {
@@ -857,13 +891,24 @@ a {
 
 .section-sub {
   margin: 12px 0 0;
-  max-width: 560px;
+  max-width: 580px;
   font-size: 16px;
   line-height: 1.55;
   color: var(--text-muted);
 }
 
-/* 8. Centerpiece: The Score Line Showcase
+.count-pill {
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* 8. Centerpiece: The Score Line
    -------------------------------------------------------------------------- */
 .scoreline-controls {
   display: flex;
@@ -871,7 +916,7 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .segmented-tabs {
@@ -893,6 +938,7 @@ a {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
   transition: color 0.25s ease;
 }
 
@@ -960,6 +1006,10 @@ a {
   padding: 32px 32px 24px;
 }
 
+.scoreline-card.is-compact {
+  padding: 26px 24px 20px;
+}
+
 .scoreline-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -992,6 +1042,10 @@ a {
   height: 156px;
   margin: 8px 18px 14px;
   user-select: none;
+}
+
+.scoreline-card.is-compact .scoreline-stage {
+  margin: 8px 12px 14px;
 }
 
 .scoreline-gridlines {
@@ -1173,9 +1227,9 @@ a {
 .scoreline-tooltip {
   position: absolute;
   top: 0;
-  left: clamp(95px, var(--tip-x, 50%), calc(100% - 95px));
+  left: clamp(92px, var(--tip-x, 50%), calc(100% - 92px));
   transform: translate(-50%, -18%);
-  min-width: 196px;
+  min-width: 184px;
   padding: 12px 14px;
   border-radius: var(--radius-sm);
   background: var(--brand-deep);
@@ -1250,6 +1304,33 @@ a {
   background: var(--brand);
 }
 
+.scoreline-empty {
+  min-height: 240px;
+  padding: 36px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.scoreline-empty-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.scoreline-empty-copy {
+  margin: 0;
+  max-width: 440px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
 /* Accessible Leaderboard Table */
 .lb-table-wrap {
   margin-top: 12px;
@@ -1289,6 +1370,11 @@ a {
 
 .lb-row td {
   padding: 13px 14px;
+}
+
+.scoreline-card.is-compact .lb-table th,
+.scoreline-card.is-compact .lb-row td {
+  padding: 11px 10px;
 }
 
 .lb-row:hover,
@@ -1358,8 +1444,33 @@ a {
   color: var(--text-muted);
 }
 
-/* 9. Wide Competition Rows
+/* 9. Competitions Directory & Page States
    -------------------------------------------------------------------------- */
+.page-state-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--border-control);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.page-state-card.is-error {
+  border-color: rgba(180, 35, 79, 0.45);
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.page-state-copy {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
 .comp-list {
   display: flex;
   flex-direction: column;
@@ -1447,6 +1558,19 @@ a {
   border: 1px solid rgba(186, 94, 160, 0.35);
 }
 
+.comp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--score-public-soft);
+  color: var(--score-public);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 .comp-deadline {
   font-size: 12px;
   font-weight: 600;
@@ -1523,7 +1647,354 @@ a {
   transform: translateX(4px);
 }
 
-/* 10. Dataset Preview Slab (Opens directly onto data)
+/* 10. Competition Detail Workspace (Split Layout + Non-Blocking Side Panel)
+   -------------------------------------------------------------------------- */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.back-link:hover {
+  color: var(--brand);
+  transform: translateX(-3px);
+}
+
+.comp-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 24px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.comp-detail-header-main {
+  min-width: 0;
+}
+
+.comp-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.comp-detail-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.6vw, 3.1rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: var(--brand);
+}
+
+.comp-detail-host {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.comp-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.comp-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--panel-w);
+  gap: 28px;
+  align-items: start;
+  transition:
+    grid-template-columns 0.36s var(--ease-out-expo),
+    gap 0.36s var(--ease-out-expo);
+}
+
+.comp-workspace.is-panel-closed {
+  grid-template-columns: minmax(0, 1fr) 0px;
+  gap: 0px;
+}
+
+.comp-board-col {
+  min-width: 0;
+}
+
+.comp-board-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.comp-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.comp-mode-pill.is-live {
+  background: var(--score-public-soft);
+  color: var(--score-public);
+}
+
+.comp-mode-pill.is-sample {
+  background: var(--score-private-soft);
+  color: var(--score-private-text);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--score-public);
+  animation: pulseDot 2s ease-in-out infinite;
+}
+
+.comp-side-slot {
+  position: sticky;
+  top: 86px;
+  min-width: 0;
+}
+
+.comp-workspace.is-panel-closed .comp-side-slot {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.comp-side-panel {
+  width: var(--panel-w);
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+  padding: 22px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  border: 1px solid var(--border-control);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 0.24s ease, transform 0.36s var(--ease-out-expo);
+}
+
+.comp-workspace.is-panel-closed .comp-side-panel {
+  opacity: 0;
+  transform: translateX(28px);
+}
+
+.comp-side-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.comp-side-title {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--brand);
+}
+
+.comp-side-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.comp-side-actions {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+  flex-direction: column;
+}
+
+.comp-side-actions .magnetic-wrap,
+.comp-side-actions .btn {
+  width: 100%;
+}
+
+.icon-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-control);
+  color: var(--text);
+  font-size: 18px;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.icon-close-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--accent-electric);
+}
+
+.drawer-info-block {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(235, 220, 233, 0.42);
+  border: 1px solid var(--border-subtle);
+}
+
+.drawer-block-title {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.drawer-rules-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.drawer-code {
+  margin: 0;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-deep);
+  color: var(--accent-electric);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.panel-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.panel-note.is-warn {
+  color: var(--error);
+}
+
+.download-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.download-hint {
+  margin: 0;
+  padding-left: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* My Submissions list inside side panel */
+.sub-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sub-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sub-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.sub-status.is-scored {
+  background: var(--score-public-soft);
+  color: var(--score-public);
+}
+
+.sub-status.is-failed {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.sub-status.is-pending {
+  background: var(--surface);
+  color: var(--brand);
+}
+
+.sub-time {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sub-score {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--score-public);
+}
+
+.sub-error {
+  font-size: 12px;
+  color: var(--error);
+  word-break: break-word;
+}
+
+/* 11. Dataset Preview Slab (Opens directly onto data)
    -------------------------------------------------------------------------- */
 .dataset-tabs {
   display: flex;
@@ -1682,7 +2153,7 @@ a {
   color: var(--text);
 }
 
-/* 11. UI Status Motion Strip (Purely Cosmetic State Preview)
+/* 12. UI Status Motion Strip (Purely Cosmetic State Preview)
    -------------------------------------------------------------------------- */
 .status-strip-card {
   display: flex;
@@ -1746,6 +2217,11 @@ a {
   animation: spin 0.8s linear infinite;
 }
 
+.status-spinner--brand {
+  border-color: rgba(77, 39, 124, 0.2);
+  border-top-color: var(--brand);
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -1757,251 +2233,7 @@ a {
   font-size: 13px;
 }
 
-/* 12. Design System Specimen (Swatches + Typography)
-   -------------------------------------------------------------------------- */
-.specimen-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
-  gap: 28px;
-}
-
-.swatch-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 14px;
-}
-
-.swatch-card {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  padding: 0;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg);
-  overflow: hidden;
-  transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease, border-color 0.22s ease;
-}
-
-.swatch-card:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-soft);
-  border-color: var(--brand);
-}
-
-.swatch-color {
-  height: 76px;
-  width: 100%;
-  background: var(--swatch-hex, #4d277c);
-  border-bottom: 1px solid rgba(30, 19, 43, 0.08);
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 8px;
-}
-
-.swatch-contrast {
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 700;
-  background: rgba(252, 251, 252, 0.92);
-  color: var(--text);
-}
-
-.swatch-info {
-  padding: 12px 12px 14px;
-}
-
-.swatch-role {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.swatch-hex {
-  margin-top: 3px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.type-specimen-card {
-  border-radius: var(--radius-lg);
-  padding: 28px;
-  background: var(--bg);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.type-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--score-private-text);
-  margin-bottom: 8px;
-}
-
-.type-display-sample {
-  font-family: var(--font-display);
-  font-size: 46px;
-  font-weight: 700;
-  line-height: 0.98;
-  letter-spacing: -0.03em;
-  color: var(--brand);
-  margin: 0;
-}
-
-.type-body-sample {
-  font-family: var(--font-body);
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text);
-  margin: 0;
-}
-
-.type-tabular-demo {
-  padding: 14px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--brand);
-}
-
-/* 13. Slide-Over Competition Drawer
-   -------------------------------------------------------------------------- */
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  background: rgba(30, 19, 43, 0.45);
-  backdrop-filter: blur(6px);
-  display: flex;
-  justify-content: flex-end;
-  animation: fadeIn 0.22s ease both;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.drawer-panel {
-  width: min(520px, 100%);
-  height: 100%;
-  background: var(--bg);
-  padding: 32px;
-  overflow-y: auto;
-  box-shadow: var(--shadow-float);
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  animation: slideLeft 0.36s var(--ease-out-expo) both;
-}
-
-@keyframes slideLeft {
-  from {
-    transform: translateX(48px);
-    opacity: 0.4;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-.drawer-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.icon-close-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border-control);
-  color: var(--text);
-  font-size: 18px;
-  flex-shrink: 0;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-.icon-close-btn:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--accent-electric);
-}
-
-.drawer-title {
-  margin: 8px 0 0;
-  font-family: var(--font-display);
-  font-size: 32px;
-  line-height: 1.04;
-  color: var(--brand);
-}
-
-.drawer-info-block {
-  padding: 16px 18px;
-  border-radius: var(--radius-md);
-  background: rgba(235, 220, 233, 0.45);
-  border: 1px solid var(--border-subtle);
-}
-
-.drawer-block-title {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--brand);
-}
-
-.drawer-rules-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--text);
-}
-
-.drawer-code {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--brand-deep);
-  color: var(--accent-electric);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  overflow-x: auto;
-}
-
-.drawer-actions {
-  margin-top: auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-/* 14. Corner Non-Blocking Sign-In Prompt
+/* 13. Corner Non-Blocking Sign-In Prompt
    -------------------------------------------------------------------------- */
 .corner-prompt {
   position: fixed;
@@ -2049,7 +2281,7 @@ a {
   gap: 8px;
 }
 
-/* 15. Contextual Auth Modal
+/* 14. Contextual Auth Modal
    -------------------------------------------------------------------------- */
 .modal-backdrop {
   position: fixed;
@@ -2061,6 +2293,15 @@ a {
   place-items: center;
   padding: 20px;
   animation: fadeIn 0.2s ease both;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal-card {
@@ -2173,7 +2414,12 @@ a {
   text-align: center;
 }
 
-/* 16. Toast Notification
+.modal-error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* 15. Toast Notification
    -------------------------------------------------------------------------- */
 .arena-toast {
   position: fixed;
@@ -2212,7 +2458,7 @@ a {
   }
 }
 
-/* 17. Dark Violet Spotlight Footer
+/* 16. Dark Violet Spotlight Footer
    -------------------------------------------------------------------------- */
 .arena-footer {
   position: relative;
@@ -2286,6 +2532,7 @@ a {
 .footer-link {
   position: relative;
   display: inline-block;
+  padding: 0;
   font-size: 14px;
   color: rgba(252, 251, 252, 0.85);
   transition: color 0.2s ease;
@@ -2335,7 +2582,7 @@ a {
   text-transform: uppercase;
 }
 
-/* 18. Calm Mode & Reduced Motion Overrides
+/* 17. Calm Mode & Reduced Motion Overrides
    -------------------------------------------------------------------------- */
 .arena-calm *,
 .arena-calm *::before,
@@ -2368,12 +2615,37 @@ a {
   }
 }
 
-/* 19. Responsive Breakpoints
+/* 18. Responsive Breakpoints
    -------------------------------------------------------------------------- */
+@media (max-width: 1140px) {
+  :root {
+    --panel-w: 336px;
+  }
+}
+
 @media (max-width: 1024px) {
-  .hero-grid,
-  .specimen-grid {
+  .hero-grid {
     grid-template-columns: 1fr;
+  }
+
+  .comp-workspace,
+  .comp-workspace.is-panel-closed {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .comp-side-slot {
+    position: static;
+    order: -1;
+  }
+
+  .comp-workspace.is-panel-closed .comp-side-slot {
+    display: none;
+  }
+
+  .comp-side-panel {
+    width: 100%;
+    max-height: none;
   }
 
   .comp-row {
@@ -2391,7 +2663,8 @@ a {
 }
 
 @media (max-width: 760px) {
-  .arena-container {
+  .arena-container,
+  .arena-container--wide {
     width: calc(100% - 28px);
   }
 
@@ -2401,6 +2674,10 @@ a {
 
   .nav-links {
     display: none;
+  }
+
+  .page-shell {
+    padding: 102px 0 64px;
   }
 
   .hero {
@@ -2417,11 +2694,13 @@ a {
     display: none;
   }
 
-  .scoreline-card {
+  .scoreline-card,
+  .scoreline-card.is-compact {
     padding: 20px 16px;
   }
 
-  .scoreline-stage {
+  .scoreline-stage,
+  .scoreline-card.is-compact .scoreline-stage {
     margin: 8px 4px 12px;
   }
 

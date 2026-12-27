@@ -1,9 +1,10 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
+import { api } from "./api";
 
 /* ============================================================================
-   Mock showcase data (purely frontend — zero backend calls)
+   Mock showcase data (used on Home showcase & optional preview toggle)
    ============================================================================ */
 
 const METRIC_BOARDS = {
@@ -68,82 +69,6 @@ const METRIC_BOARDS = {
   },
 };
 
-const COMPETITIONS = [
-  {
-    id: "med-crop",
-    index: "01",
-    title: "Mediterranean Crop Health",
-    brief: "Classify olive and citrus leaf imagery embeddings across 5 blight stages.",
-    metric: "F1 macro",
-    higherIsBetter: true,
-    deadline: "Closes in 12 days",
-    teams: 184,
-    fileName: "crop_health_train.csv (248 MB)",
-    spark: [22, 39, 46, 58, 66, 79, 91],
-    csvFormat: "id,target\nimg_0001,2\nimg_0002,0\nimg_0003,4",
-    rules: [
-      "Maximum team size: 4 members (solo play creates a team of 1).",
-      "Up to 5 CSV submissions per team per UTC day.",
-      "Predictions must contain only class labels present in the hidden solution.",
-      "Private leaderboard stays hidden until the host finalizes.",
-    ],
-  },
-  {
-    id: "coastal-solar",
-    index: "02",
-    title: "Coastal Solar Forecast",
-    brief: "Predict hourly megawatt output across 14 photovoltaic arrays using weather feeds.",
-    metric: "MAE",
-    higherIsBetter: false,
-    deadline: "Closes in 5 days",
-    teams: 129,
-    fileName: "solar_hourly_train.csv (112 MB)",
-    spark: [18, 28, 44, 52, 68, 76, 86],
-    csvFormat: "id,target\nhr_2026_001,14.82\nhr_2026_002,19.10",
-    rules: [
-      "Lower MAE is better; axis flips rightward on the Score Line.",
-      "No future weather leakage permitted beyond forecast issuance time.",
-      "Select up to 2 final submissions before deadline.",
-    ],
-  },
-  {
-    id: "port-eta",
-    index: "03",
-    title: "Port Turnaround ETA",
-    brief: "Estimate vessel berth turnaround delay (hours) from AIS telemetry snapshots.",
-    metric: "RMSE",
-    higherIsBetter: false,
-    deadline: "Finalizes Friday",
-    teams: 96,
-    fileName: "port_ais_train.csv (390 MB)",
-    spark: [14, 34, 49, 55, 72, 82, 94],
-    csvFormat: "id,target\nship_4401,3.25\nship_4402,0.80",
-    rules: [
-      "All numeric predictions must be finite floating-point numbers.",
-      "Missing or duplicate ids fail validation immediately.",
-      "Only CSV predictions are accepted — no untrusted code runs.",
-    ],
-  },
-  {
-    id: "readmission",
-    index: "04",
-    title: "Clinical Readmission Risk",
-    brief: "Predict 30-day hospital readmission classes from anonymized discharge records.",
-    metric: "F1 macro",
-    higherIsBetter: true,
-    deadline: "Closes in 26 days",
-    teams: 214,
-    fileName: "clinical_train.csv (64 MB)",
-    spark: [25, 31, 41, 61, 69, 74, 88],
-    csvFormat: "id,target\npt_1004,1\npt_1005,0",
-    rules: [
-      "Macro F1 weights minority readmission outcomes equally.",
-      "Do not attempt to re-identify anonymized synthetic patient records.",
-      "Default final selection picks best 2 public-board entries if none chosen.",
-    ],
-  },
-];
-
 const DATASETS = [
   {
     id: "clinical",
@@ -203,20 +128,6 @@ const DATASETS = [
   },
 ];
 
-const PALETTE_SWATCHES = [
-  { role: "Canvas Background", hex: "#FCFBFC", contrast: "Base" },
-  { role: "Surface Tint", hex: "#EBDCE9", contrast: "1.28:1" },
-  { role: "Brand / Action", hex: "#4D277C", contrast: "10.7:1 AAA" },
-  { role: "Body Ink", hex: "#1E132B", contrast: "17.2:1 AAA" },
-  { role: "Muted Text", hex: "#6E5B82", contrast: "5.8:1 AA" },
-  { role: "Electric Accent (dark bg)", hex: "#7FFFEB", contrast: "9.2:1 on #4D277C" },
-  { role: "Teal Raw Fill", hex: "#5CB9AA", contrast: "4.7:1 w/ #4D277C" },
-  { role: "Public Score Dot/Text", hex: "#237B6F", contrast: "4.9:1 AA" },
-  { role: "Private Score Dot", hex: "#BA5EA0", contrast: "3.9:1 UI" },
-  { role: "Private Score Text", hex: "#8E3B78", contrast: "6.7:1 AA" },
-  { role: "Error / Failed", hex: "#B4234F", contrast: "6.2:1 AA" },
-];
-
 const PIPELINE_STEPS = [
   { key: "upload", label: "Uploading CSV" },
   { key: "pending", label: "Queued · Pending" },
@@ -226,7 +137,88 @@ const PIPELINE_STEPS = [
 
 const PROMPT_DISMISS_KEY = "arena_auth_prompt_dismissed_v1";
 
-/* Helpers */
+/* ============================================================================
+   Adapters & Helpers
+   ============================================================================ */
+
+function parseHashRoute(rawHash) {
+  const clean = (rawHash || "#/").replace(/^#/, "").replace(/\/+$/, "") || "/";
+  if (clean === "/competitions") {
+    return { page: "competitions", slug: null };
+  }
+  if (clean.startsWith("/competitions/")) {
+    const rawSlug = clean.slice("/competitions/".length).split("/")[0];
+    if (rawSlug) {
+      try {
+        return { page: "competition-detail", slug: decodeURIComponent(rawSlug) };
+      } catch {
+        return { page: "competition-detail", slug: rawSlug };
+      }
+    }
+    return { page: "competitions", slug: null };
+  }
+  return { page: "home", slug: null };
+}
+
+function deadlineLabel(endsAt, status) {
+  if (status === "Closed") return "Closed";
+  if (!endsAt) return "Open";
+  const days = Math.ceil((new Date(endsAt) - Date.now()) / 86400000);
+  if (Number.isNaN(days)) return "Open";
+  return days > 1 ? `Closes in ${days} days` : "Closes soon";
+}
+
+function toCard(c, i) {
+  return {
+    id: c.slug,
+    slug: c.slug,
+    index: String(i + 1).padStart(2, "0"),
+    title: c.title,
+    host: c.host || "",
+    brief: c.host ? `Hosted by ${c.host}` : "",
+    status: c.status,
+    metric: "MAE",
+    higherIsBetter: false,
+    deadline: deadlineLabel(c.endsAt, c.status),
+    spark: [20, 35, 50, 62, 75, 85, 92], // decorative
+    csvFormat: "id,target\n1,0\n2,0\n3,0",
+    rules: [],
+    trainFile: null,
+    testFile: null,
+  };
+}
+
+function boardFromApi(title, items, me) {
+  if (!items || items.length === 0) return null;
+  const scores = items.map((i) => i.score);
+  const lo = Math.min(...scores);
+  const hi = Math.max(...scores);
+  const pad = Math.max((hi - lo) * 0.15, 0.5);
+  const min = lo >= 0 ? Math.max(0, lo - pad) : lo - pad;
+  const max = hi + pad;
+  const jitter = [-12, 8, -22, 16, -4, 12, -10];
+  return {
+    id: "mae",
+    label: "MAE",
+    competition: title,
+    higherIsBetter: false,
+    min,
+    max,
+    precision: 3,
+    note: "Lower is better",
+    ticks: Array.from({ length: 5 }, (_, k) => max - ((max - min) * k) / 4),
+    entries: items.map((e, i) => ({
+      id: e.userName,
+      team: e.userName + (e.userName === me ? " (you)" : ""),
+      publicScore: e.score,
+      privateScore: e.score,
+      submissions: e.entries,
+      jitterY: jitter[i % jitter.length],
+      isYou: e.userName === me,
+    })),
+  };
+}
+
 function scoreToPercent(score, board) {
   const span = board.max - board.min;
   if (span <= 0) return 50;
@@ -247,8 +239,66 @@ function rankEntries(entries, higherIsBetter, key) {
   return map;
 }
 
+function submissionToneClass(status) {
+  const s = (status || "").toLowerCase();
+  if (s === "scored") return "is-scored";
+  if (s === "failed" || s === "error") return "is-failed";
+  return "is-pending";
+}
+
+function filenameFromHeader(header, fallback) {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      /* fall through to plain filename */
+    }
+  }
+  const plainMatch = header.match(/filename\s*=\s*"?([^";]+)"?/i);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+async function downloadCompetitionFile(slug, file, fallbackName) {
+  const res = await fetch(
+    `/api/competitions/${encodeURIComponent(slug)}/files/${encodeURIComponent(file.id)}`
+  );
+  if (!res.ok) {
+    const isJson = (res.headers.get("content-type") || "").includes("json");
+    const body = isJson ? await res.json().catch(() => null) : null;
+    const msg =
+      (body?.errors && Object.values(body.errors).flat()[0]) ||
+      body?.detail ||
+      body?.title ||
+      (res.status === 401
+        ? "Please sign in to download this file."
+        : res.status === 403
+          ? "You don't have permission to download this file."
+          : res.status === 404
+            ? `${fallbackName} was not found.`
+            : `Download failed (${res.status})`);
+    throw new Error(msg);
+  }
+
+  const blob = await res.blob();
+  const fileName = filenameFromHeader(
+    res.headers.get("content-disposition"),
+    file.fileName || fallbackName
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return fileName;
+}
+
 /* ============================================================================
-   Sub-components
+   Shared UI Primitives
    ============================================================================ */
 
 function MagneticButton({
@@ -306,10 +356,7 @@ function CustomCursor({ enabled }) {
   const [pressed, setPressed] = useState(false);
 
   useEffect(() => {
-    if (!enabled) {
-      setVisible(false);
-      return undefined;
-    }
+    if (!enabled) return undefined;
 
     const pointer = { x: -100, y: -100 };
     const ring = { x: -100, y: -100 };
@@ -381,113 +428,258 @@ function CustomCursor({ enabled }) {
 }
 
 /* ============================================================================
-   Main Showcase Component
+   Reusable Score Line + Leaderboard Card
    ============================================================================ */
 
-export default function ArenaShowcase() {
-  const [fxEnabled, setFxEnabled] = useState(true);
-  const [canHoverPointer, setCanHoverPointer] = useState(true);
-  const [isScrolled, setIsScrolled] = useState(false);
+function ScoreLineCard({
+  board,
+  isPrivate = false,
+  badgeText,
+  hoveredTeamId,
+  onHoverTeam,
+  compact = false,
+  showLegendPrivate = true,
+  emptyState = null,
+}) {
+  const entries = useMemo(() => board?.entries || [], [board]);
 
-  // Score Line state
+  const publicRanks = useMemo(
+    () => (board ? rankEntries(entries, board.higherIsBetter, "publicScore") : {}),
+    [board, entries]
+  );
+
+  const privateRanks = useMemo(
+    () => (board ? rankEntries(entries, board.higherIsBetter, "privateScore") : {}),
+    [board, entries]
+  );
+
+  const orderedRows = useMemo(() => {
+    if (!board) return [];
+    const field = isPrivate ? "privateScore" : "publicScore";
+    return [...entries].sort((a, b) =>
+      board.higherIsBetter ? b[field] - a[field] : a[field] - b[field]
+    );
+  }, [board, entries, isPrivate]);
+
+  const hoveredEntry = useMemo(
+    () => entries.find((item) => item.id === hoveredTeamId) || null,
+    [entries, hoveredTeamId]
+  );
+
+  if (!board) {
+    return (
+      <div className={`scoreline-card ${compact ? "is-compact" : ""}`}>
+        {emptyState}
+      </div>
+    );
+  }
+
+  const tickDecimals =
+    board.id === "f1_macro" ? 3 : board.max - board.min < 2.5 ? 2 : 1;
+
+  return (
+    <div className={`scoreline-card ${compact ? "is-compact" : ""}`}>
+      <div className="scoreline-card-head">
+        <h3 className="scoreline-comp-title">{board.competition}</h3>
+        <span className="scoreline-meta-note">
+          {board.note} · <strong>{badgeText}</strong>
+        </span>
+      </div>
+
+      <div className="scoreline-stage" onMouseLeave={() => onHoverTeam(null)}>
+        <span className="scoreline-direction-hint">Better →</span>
+
+        <div className="scoreline-gridlines" aria-hidden="true">
+          {board.ticks.map((tick, idx) => (
+            <div key={`${tick}-${idx}`} className="scoreline-tick">
+              <span className="scoreline-tick-label tabular">
+                {tick.toFixed(tickDecimals)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className={`scoreline-rail ${isPrivate ? "is-private" : ""}`} />
+
+        {/* Ghost trails connecting public position -> private position */}
+        {showLegendPrivate
+          ? board.entries.map((entry) => {
+              const pubPct = scoreToPercent(entry.publicScore, board);
+              const privPct = scoreToPercent(entry.privateScore, board);
+              const left = Math.min(pubPct, privPct);
+              const width = Math.abs(privPct - pubPct);
+              return (
+                <div key={`trail-${entry.id}`} aria-hidden="true">
+                  <span
+                    className={`scoreline-ghost-dot ${isPrivate ? "is-visible" : ""}`}
+                    style={{ "--pub-x": `${pubPct}%` }}
+                  />
+                  <span
+                    className={`scoreline-trail ${isPrivate ? "is-visible" : ""}`}
+                    style={{
+                      "--trail-left": `${left}%`,
+                      "--trail-width": `${width}%`,
+                    }}
+                  />
+                </div>
+              );
+            })
+          : null}
+
+        {/* Team markers */}
+        {board.entries.map((entry) => {
+          const displayScore = isPrivate ? entry.privateScore : entry.publicScore;
+          const xPct = scoreToPercent(displayScore, board);
+          const isHighlighted = hoveredTeamId === entry.id;
+
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              className={`scoreline-dot-btn ${isPrivate ? "is-private" : ""} ${
+                entry.isYou ? "is-you" : ""
+              } ${isHighlighted ? "is-highlighted" : ""}`}
+              style={{
+                "--x": `${xPct}%`,
+                "--jitter-y": entry.isYou ? "-12px" : `${entry.jitterY}px`,
+              }}
+              data-cursor="Compare"
+              aria-label={`${entry.team}: ${displayScore.toFixed(board.precision)}`}
+              onMouseEnter={() => onHoverTeam(entry.id)}
+              onFocus={() => onHoverTeam(entry.id)}
+            >
+              {entry.isYou ? <span className="scoreline-you-tag">You ◆</span> : null}
+              <span className="scoreline-dot-core" />
+            </button>
+          );
+        })}
+
+        {/* Dynamic hover tooltip */}
+        {hoveredEntry ? (
+          <div
+            className="scoreline-tooltip"
+            style={{
+              "--tip-x": `${scoreToPercent(
+                isPrivate ? hoveredEntry.privateScore : hoveredEntry.publicScore,
+                board
+              )}%`,
+            }}
+          >
+            <div className="tooltip-team">{hoveredEntry.team}</div>
+            <div className="tooltip-grid tabular">
+              <span>
+                {isPrivate ? "Private" : "Public"}:{" "}
+                <strong>
+                  {(isPrivate
+                    ? hoveredEntry.privateScore
+                    : hoveredEntry.publicScore
+                  ).toFixed(board.precision)}
+                </strong>
+              </span>
+              <span>{hoveredEntry.submissions} entries</span>
+            </div>
+            {isPrivate ? (
+              <div className="tooltip-grid tabular">
+                <span>Was #{publicRanks[hoveredEntry.id]}</span>
+                <span>Now #{privateRanks[hoveredEntry.id]}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="scoreline-legend">
+        <span className="legend-item">
+          <span className="legend-swatch legend-swatch--public" /> Public score
+        </span>
+        {showLegendPrivate ? (
+          <span className="legend-item">
+            <span className="legend-swatch legend-swatch--private" /> Private score (with ghost trail)
+          </span>
+        ) : null}
+        <span className="legend-item">
+          <span className="legend-swatch legend-swatch--you" /> Your team
+        </span>
+      </div>
+
+      <div className="lb-table-wrap">
+        <table className="lb-table">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Team</th>
+              <th className="is-num">{showLegendPrivate ? "Shake-up" : "Status"}</th>
+              <th className="is-num">{isPrivate ? "Private" : "Public"} score</th>
+              <th className="is-num">Entries</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orderedRows.map((entry, idx) => {
+              const currentRank = idx + 1;
+              const delta = publicRanks[entry.id] - privateRanks[entry.id];
+              const displayScore = isPrivate ? entry.privateScore : entry.publicScore;
+              return (
+                <tr
+                  key={entry.id}
+                  className={`lb-row ${entry.isYou ? "is-you" : ""} ${
+                    hoveredTeamId === entry.id ? "is-highlighted" : ""
+                  }`}
+                  onMouseEnter={() => onHoverTeam(entry.id)}
+                  onMouseLeave={() => onHoverTeam(null)}
+                >
+                  <td className="lb-rank tabular">{currentRank}</td>
+                  <td>
+                    <span className="lb-team-cell">
+                      {entry.team}
+                      {entry.isYou ? <span className="lb-you-pill">You</span> : null}
+                    </span>
+                  </td>
+                  <td className="is-num tabular">
+                    {isPrivate ? (
+                      <span
+                        className={`delta-badge ${
+                          delta > 0 ? "delta-up" : delta < 0 ? "delta-down" : "delta-flat"
+                        }`}
+                      >
+                        {delta > 0 ? `▲ +${delta}` : delta < 0 ? `▼ ${delta}` : "— 0"}
+                      </span>
+                    ) : (
+                      <span className="delta-badge delta-flat">Live</span>
+                    )}
+                  </td>
+                  <td
+                    className={`is-num tabular lb-score-val ${
+                      isPrivate ? "is-private" : ""
+                    }`}
+                  >
+                    {displayScore.toFixed(board.precision)}
+                  </td>
+                  <td className="is-num tabular">{entry.submissions}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+   Page 1: Home View (Hero + Showcase Score Line + Datasets + Status Badges)
+   ============================================================================ */
+
+function HomeView({ fxEnabled, navigate, requireAuth, showToast }) {
   const [metricKey, setMetricKey] = useState("f1_macro");
   const [phase, setPhase] = useState("public");
   const [hoveredTeamId, setHoveredTeamId] = useState(null);
-
-  // Hero mini-stage tilt + spotlight
-  const heroStageRef = useRef(null);
-  const footerRef = useRef(null);
-
-  // Competitions drawer
-  const [selectedComp, setSelectedComp] = useState(null);
-
-  // Dataset preview
   const [datasetId, setDatasetId] = useState("clinical");
   const [hoverCell, setHoverCell] = useState({ row: -1, col: -1 });
-
-  // Cosmetic upload-to-score strip
   const [pipelineIdx, setPipelineIdx] = useState(2);
   const [showFailedPreview, setShowFailedPreview] = useState(false);
 
-  // Mock Auth & non-blocking prompt
-  const [mockUser, setMockUser] = useState(null);
-  const [promptDismissed, setPromptDismissed] = useState(() => {
-    try {
-      return window.localStorage.getItem(PROMPT_DISMISS_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [authModal, setAuthModal] = useState({
-    open: false,
-    mode: "login",
-    reason: "",
-    pendingAction: null,
-  });
-  const [authForm, setAuthForm] = useState({ username: "", email: "", password: "" });
+  const heroStageRef = useRef(null);
 
-  // Toast
-  const [toast, setToast] = useState(null);
-  const toastTimerRef = useRef(null);
-
-  const showToast = useCallback((message) => {
-    setToast(message);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
-  }, []);
-
-  // Detect coarse pointer / touch screens
-  useEffect(() => {
-    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
-    const sync = () => setCanHoverPointer(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
-
-  // Scroll listener for navbar frosting
-  useEffect(() => {
-    const onScroll = () => setIsScrolled(window.scrollY > 36);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  // IntersectionObserver for section reveals
-  useEffect(() => {
-    const nodes = document.querySelectorAll(".arena-reveal");
-    if (!("IntersectionObserver" in window)) {
-      nodes.forEach((n) => n.classList.add("is-visible"));
-      return undefined;
-    }
-    const obs = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            obs.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12 }
-    );
-    nodes.forEach((n) => obs.observe(n));
-    return () => obs.disconnect();
-  }, []);
-
-  // Escape key closes drawer or modal
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") {
-        setSelectedComp(null);
-        setAuthModal((prev) => ({ ...prev, open: false }));
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  // Cycle cosmetic status strip while FX is on
   useEffect(() => {
     if (!fxEnabled || showFailedPreview) return undefined;
     const timer = setInterval(() => {
@@ -496,87 +688,26 @@ export default function ArenaShowcase() {
     return () => clearInterval(timer);
   }, [fxEnabled, showFailedPreview]);
 
-  const activeBoard = METRIC_BOARDS[metricKey];
-  const activeDataset = DATASETS.find((d) => d.id === datasetId) || DATASETS[0];
+  const showcaseBoard = METRIC_BOARDS[metricKey];
   const isPrivate = phase === "private";
-
   const metricKeys = Object.keys(METRIC_BOARDS);
   const activeTabIndex = metricKeys.indexOf(metricKey);
+  const activeDataset = DATASETS.find((d) => d.id === datasetId) || DATASETS[0];
 
   const publicRanks = useMemo(
-    () => rankEntries(activeBoard.entries, activeBoard.higherIsBetter, "publicScore"),
-    [activeBoard]
+    () => rankEntries(showcaseBoard.entries, showcaseBoard.higherIsBetter, "publicScore"),
+    [showcaseBoard]
   );
 
   const privateRanks = useMemo(
-    () => rankEntries(activeBoard.entries, activeBoard.higherIsBetter, "privateScore"),
-    [activeBoard]
-  );
-
-  const orderedRows = useMemo(() => {
-    const field = isPrivate ? "privateScore" : "publicScore";
-    return [...activeBoard.entries].sort((a, b) =>
-      activeBoard.higherIsBetter ? b[field] - a[field] : a[field] - b[field]
-    );
-  }, [activeBoard, isPrivate]);
-
-  const hoveredEntry = useMemo(
-    () => activeBoard.entries.find((item) => item.id === hoveredTeamId) || null,
-    [activeBoard, hoveredTeamId]
+    () => rankEntries(showcaseBoard.entries, showcaseBoard.higherIsBetter, "privateScore"),
+    [showcaseBoard]
   );
 
   const youEntry = useMemo(
-    () => activeBoard.entries.find((item) => item.isYou) || activeBoard.entries[0],
-    [activeBoard]
+    () => showcaseBoard.entries.find((item) => item.isYou) || showcaseBoard.entries[0],
+    [showcaseBoard]
   );
-
-  const handleDismissPrompt = () => {
-    setPromptDismissed(true);
-    try {
-      window.localStorage.setItem(PROMPT_DISMISS_KEY, "1");
-    } catch {
-      /* ignore storage errors */
-    }
-  };
-
-  const handleRestorePrompt = () => {
-    setPromptDismissed(false);
-    try {
-      window.localStorage.removeItem(PROMPT_DISMISS_KEY);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const requireAuth = (reason, pendingAction) => {
-    if (mockUser) {
-      pendingAction?.();
-      return;
-    }
-    setAuthModal({ open: true, mode: "login", reason, pendingAction });
-  };
-
-  const handleAuthSubmit = (e) => {
-    e.preventDefault();
-    const displayName =
-      authForm.username.trim() ||
-      (authForm.email ? authForm.email.split("@")[0] : "solstice_lab");
-    setMockUser({ name: displayName });
-    const action = authModal.pendingAction;
-    setAuthModal({ open: false, mode: "login", reason: "", pendingAction: null });
-    handleDismissPrompt();
-    showToast(`Signed in (demo) as ${displayName}`);
-    if (action) action();
-  };
-
-  const handleCopyHex = async (hex) => {
-    try {
-      await navigator.clipboard.writeText(hex);
-      showToast(`Copied ${hex} to clipboard`);
-    } catch {
-      showToast(`Hex token: ${hex}`);
-    }
-  };
 
   const handleHeroStageMove = (e) => {
     if (!fxEnabled || !heroStageRef.current) return;
@@ -595,123 +726,9 @@ export default function ArenaShowcase() {
     heroStageRef.current.style.setProperty("--tilt-y", "0deg");
   };
 
-  const handleFooterMove = (e) => {
-    if (!fxEnabled || !footerRef.current) return;
-    const rect = footerRef.current.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / rect.width) * 100;
-    const py = ((e.clientY - rect.top) / rect.height) * 100;
-    footerRef.current.style.setProperty("--spot-x", `${px.toFixed(1)}%`);
-    footerRef.current.style.setProperty("--spot-y", `${py.toFixed(1)}%`);
-  };
-
-  const customCursorActive = fxEnabled && canHoverPointer;
-
   return (
-    <div
-      className={`arena-root ${customCursorActive ? "arena-custom-cursor" : ""} ${
-        fxEnabled ? "" : "arena-calm"
-      }`}
-    >
-      <CustomCursor enabled={customCursorActive} />
-
-      {/* 1. Floating Navigation Bar */}
-      <div className="arena-nav-wrap">
-        <header className={`arena-nav ${isScrolled ? "is-scrolled" : ""}`}>
-          <a href="#top" className="nav-brand" data-cursor="Top">
-            <span className="nav-brand-mark" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
-                <path
-                  d="M4 22C7.5 11 11.5 6 14 6C16.5 6 20.5 11 24 22"
-                  stroke="#4D277C"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                />
-                <circle cx="14" cy="14" r="3" fill="#5CB9AA" />
-                <circle cx="21" cy="9" r="2.2" fill="#BA5EA0" />
-              </svg>
-            </span>
-            ARENA
-          </a>
-
-          <nav className="nav-links" aria-label="Primary sections">
-            <a href="#score-line" className="nav-link" data-cursor="Jump">
-              Score Line
-            </a>
-            <a href="#competitions" className="nav-link" data-cursor="Jump">
-              Competitions
-            </a>
-            <a href="#datasets" className="nav-link" data-cursor="Jump">
-              Datasets
-            </a>
-            <a href="#specimen" className="nav-link" data-cursor="Jump">
-              Specimen
-            </a>
-          </nav>
-
-          <div className="nav-actions">
-            <button
-              type="button"
-              className={`fx-toggle ${fxEnabled ? "is-on" : ""}`}
-              onClick={() => setFxEnabled((v) => !v)}
-              aria-pressed={fxEnabled}
-              data-cursor={fxEnabled ? "Calm" : "Motion"}
-            >
-              <span className="fx-indicator" aria-hidden="true" />
-              {fxEnabled ? "FX ON" : "CALM"}
-            </button>
-
-            {mockUser ? (
-              <button
-                type="button"
-                className="auth-user-pill"
-                onClick={() => {
-                  setMockUser(null);
-                  showToast("Signed out (mock session cleared)");
-                }}
-                data-cursor="Sign out"
-              >
-                <span className="auth-avatar">{mockUser.name.slice(0, 1).toUpperCase()}</span>
-                {mockUser.name}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() =>
-                    setAuthModal({
-                      open: true,
-                      mode: "login",
-                      reason: "Sign in to join competitions, form teams, or download datasets.",
-                      pendingAction: null,
-                    })
-                  }
-                >
-                  Sign in
-                </button>
-                <MagneticButton
-                  className="btn btn-primary btn-sm"
-                  magnetic={fxEnabled}
-                  cursorLabel="Join"
-                  onClick={() =>
-                    setAuthModal({
-                      open: true,
-                      mode: "register",
-                      reason: "Create a free demo account to test the gated join flow.",
-                      pendingAction: null,
-                    })
-                  }
-                >
-                  <span className="btn-dot" aria-hidden="true" />
-                  Join Arena
-                </MagneticButton>
-              </>
-            )}
-          </div>
-        </header>
-      </div>
-
-      {/* 2. Hero Stage */}
+    <>
+      {/* Hero Stage */}
       <section id="top" className="hero">
         <svg
           className="hero-waves"
@@ -737,7 +754,7 @@ export default function ArenaShowcase() {
           <div>
             <span className="hero-eyebrow">
               <span className="hero-eyebrow-pip" aria-hidden="true" />
-              Frontend visual sandbox · mock data only
+              Competition Arena · live CSV scoring
             </span>
             <h1 className="hero-title">
               <span className="hero-title-line">Predict sharp.</span>
@@ -747,30 +764,29 @@ export default function ArenaShowcase() {
               </span>
             </h1>
             <p className="hero-lead">
-              A live showcase of the AINS Edition V palette, Clash Display and Archivo
-              typography, custom spring-cursor physics, and the Score Line leaderboard —
-              every team plotted at its real metric position.
+              Explore active competitions on their own dedicated pages, inspect real Score Line
+              leaderboards side by side with submission tools, and preview sample datasets cleanly.
             </p>
 
             <div className="hero-cta-row">
               <MagneticButton
                 className="btn btn-primary"
                 magnetic={fxEnabled}
-                cursorLabel="Explore"
-                onClick={() => {
-                  document.getElementById("score-line")?.scrollIntoView({ behavior: "smooth" });
-                }}
+                cursorLabel="Browse"
+                onClick={() => navigate("#/competitions")}
               >
                 <span className="btn-dot" aria-hidden="true" />
-                Try the Score Line
+                Browse Competitions
               </MagneticButton>
               <MagneticButton
                 className="btn btn-secondary"
                 magnetic={fxEnabled}
-                cursorLabel="Preview"
-                onClick={() => setSelectedComp(COMPETITIONS[0])}
+                cursorLabel="Demo"
+                onClick={() => {
+                  document.getElementById("score-line")?.scrollIntoView({ behavior: "smooth" });
+                }}
               >
-                Open Sample Drawer
+                Try Showcase Score Line
               </MagneticButton>
             </div>
 
@@ -780,12 +796,12 @@ export default function ArenaShowcase() {
                 <div className="hero-stat-label">Core metrics</div>
               </div>
               <div>
-                <div className="hero-stat-value">11</div>
-                <div className="hero-stat-label">Verified tokens</div>
+                <div className="hero-stat-value">02</div>
+                <div className="hero-stat-label">Score splits</div>
               </div>
               <div>
-                <div className="hero-stat-value">04</div>
-                <div className="hero-stat-label">Max team size</div>
+                <div className="hero-stat-value">CSV</div>
+                <div className="hero-stat-label">Auto-scored</div>
               </div>
             </div>
           </div>
@@ -810,18 +826,18 @@ export default function ArenaShowcase() {
             <div className="hero-stage-inner">
               <div className="hero-stage-top">
                 <span className="hero-stage-badge">
-                  {isPrivate ? "Private · Finalized" : "Public · Live"}
+                  {isPrivate ? "Private · Finalized" : "Public · Sample"}
                 </span>
-                <span className="hero-stage-meta">{activeBoard.label}</span>
+                <span className="hero-stage-meta">{showcaseBoard.label}</span>
               </div>
-              <h2 className="hero-stage-title">{activeBoard.competition}</h2>
+              <h2 className="hero-stage-title">{showcaseBoard.competition}</h2>
               <p className="hero-stage-sub">Click card to preview the public-to-private glide.</p>
 
               <div className="mini-axis-wrap">
                 <div className="mini-axis-line" />
-                {activeBoard.entries.map((item) => {
+                {showcaseBoard.entries.map((item) => {
                   const score = isPrivate ? item.privateScore : item.publicScore;
-                  const pct = scoreToPercent(score, activeBoard);
+                  const pct = scoreToPercent(score, showcaseBoard);
                   return (
                     <span
                       key={item.id}
@@ -833,9 +849,9 @@ export default function ArenaShowcase() {
                   );
                 })}
                 <div className="mini-axis-labels tabular">
-                  <span>{activeBoard.ticks[0].toFixed(2)}</span>
+                  <span>{showcaseBoard.ticks[0].toFixed(2)}</span>
                   <span>Better →</span>
-                  <span>{activeBoard.ticks[activeBoard.ticks.length - 1].toFixed(2)}</span>
+                  <span>{showcaseBoard.ticks[showcaseBoard.ticks.length - 1].toFixed(2)}</span>
                 </div>
               </div>
 
@@ -843,11 +859,12 @@ export default function ArenaShowcase() {
                 <div>
                   <div className="hero-stage-score tabular">
                     {(isPrivate ? youEntry.privateScore : youEntry.publicScore).toFixed(
-                      activeBoard.precision
+                      showcaseBoard.precision
                     )}
                   </div>
                   <div className="hero-stage-score-note">
-                    {youEntry.team} · Rank #{isPrivate ? privateRanks[youEntry.id] : publicRanks[youEntry.id]}
+                    {youEntry.team} · Rank #
+                    {isPrivate ? privateRanks[youEntry.id] : publicRanks[youEntry.id]}
                   </div>
                 </div>
                 <span className="footer-electric-pill">
@@ -859,19 +876,28 @@ export default function ArenaShowcase() {
         </div>
       </section>
 
-      {/* 3. Centerpiece: The Score Line Showcase */}
+      {/* Centerpiece Showcase (Sample Data Demo) */}
       <section id="score-line" className="arena-section arena-section--surface">
         <div className="arena-container arena-reveal">
           <div className="section-header">
             <div>
-              <span className="section-kicker">Centerpiece component</span>
+              <span className="section-kicker">Interactive showcase · sample data</span>
               <h2 className="section-title">The Score Line</h2>
               <p className="section-sub">
                 A standard table hides how tight teams cluster. Plotting every team at its actual
                 score keeps better always to the right — even when flipping MAE or RMSE — and
-                animates the ranking shake-up when finalized.
+                animates the ranking shake-up when finalized. Live competition leaderboards live on
+                each competition&apos;s own page.
               </p>
             </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => navigate("#/competitions")}
+              data-cursor="Open"
+            >
+              Open live competitions →
+            </button>
           </div>
 
           <div className="scoreline-controls">
@@ -923,250 +949,19 @@ export default function ArenaShowcase() {
             </div>
           </div>
 
-          <div className="scoreline-card">
-            <div className="scoreline-card-head">
-              <h3 className="scoreline-comp-title">{activeBoard.competition}</h3>
-              <span className="scoreline-meta-note">
-                {activeBoard.note} · <strong>{isPrivate ? "Private split revealed" : "Public 30% split"}</strong>
-              </span>
-            </div>
-
-            <div className="scoreline-stage" onMouseLeave={() => setHoveredTeamId(null)}>
-              <span className="scoreline-direction-hint">Better →</span>
-
-              <div className="scoreline-gridlines" aria-hidden="true">
-                {activeBoard.ticks.map((tick) => (
-                  <div key={tick} className="scoreline-tick">
-                    <span className="scoreline-tick-label tabular">
-                      {tick.toFixed(activeBoard.id === "f1_macro" ? 3 : 1)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className={`scoreline-rail ${isPrivate ? "is-private" : ""}`} />
-
-              {/* Ghost trails connecting public position -> private position */}
-              {activeBoard.entries.map((entry) => {
-                const pubPct = scoreToPercent(entry.publicScore, activeBoard);
-                const privPct = scoreToPercent(entry.privateScore, activeBoard);
-                const left = Math.min(pubPct, privPct);
-                const width = Math.abs(privPct - pubPct);
-                return (
-                  <div key={`trail-${entry.id}`} aria-hidden="true">
-                    <span
-                      className={`scoreline-ghost-dot ${isPrivate ? "is-visible" : ""}`}
-                      style={{ "--pub-x": `${pubPct}%` }}
-                    />
-                    <span
-                      className={`scoreline-trail ${isPrivate ? "is-visible" : ""}`}
-                      style={{
-                        "--trail-left": `${left}%`,
-                        "--trail-width": `${width}%`,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-
-              {/* Team markers */}
-              {activeBoard.entries.map((entry) => {
-                const displayScore = isPrivate ? entry.privateScore : entry.publicScore;
-                const xPct = scoreToPercent(displayScore, activeBoard);
-                const isHighlighted = hoveredTeamId === entry.id;
-
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={`scoreline-dot-btn ${isPrivate ? "is-private" : ""} ${
-                      entry.isYou ? "is-you" : ""
-                    } ${isHighlighted ? "is-highlighted" : ""}`}
-                    style={{
-                      "--x": `${xPct}%`,
-                      "--jitter-y": entry.isYou ? "-12px" : `${entry.jitterY}px`,
-                    }}
-                    data-cursor="Compare"
-                    aria-label={`${entry.team}: ${displayScore.toFixed(activeBoard.precision)}`}
-                    onMouseEnter={() => setHoveredTeamId(entry.id)}
-                    onFocus={() => setHoveredTeamId(entry.id)}
-                  >
-                    {entry.isYou ? <span className="scoreline-you-tag">You ◆</span> : null}
-                    <span className="scoreline-dot-core" />
-                  </button>
-                );
-              })}
-
-              {/* Dynamic hover tooltip */}
-              {hoveredEntry ? (
-                <div
-                  className="scoreline-tooltip"
-                  style={{
-                    "--tip-x": `${scoreToPercent(
-                      isPrivate ? hoveredEntry.privateScore : hoveredEntry.publicScore,
-                      activeBoard
-                    )}%`,
-                  }}
-                >
-                  <div className="tooltip-team">{hoveredEntry.team}</div>
-                  <div className="tooltip-grid tabular">
-                    <span>
-                      {isPrivate ? "Private" : "Public"}:{" "}
-                      <strong>
-                        {(isPrivate
-                          ? hoveredEntry.privateScore
-                          : hoveredEntry.publicScore
-                        ).toFixed(activeBoard.precision)}
-                      </strong>
-                    </span>
-                    <span>{hoveredEntry.submissions} entries</span>
-                  </div>
-                  {isPrivate ? (
-                    <div className="tooltip-grid tabular">
-                      <span>Was #{publicRanks[hoveredEntry.id]}</span>
-                      <span>Now #{privateRanks[hoveredEntry.id]}</span>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="scoreline-legend">
-              <span className="legend-item">
-                <span className="legend-swatch legend-swatch--public" /> Public score
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch legend-swatch--private" /> Private score (with ghost trail)
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch legend-swatch--you" /> Your team
-              </span>
-            </div>
-
-            <div className="lb-table-wrap">
-              <table className="lb-table">
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>Team</th>
-                    <th className="is-num">Shake-up</th>
-                    <th className="is-num">{isPrivate ? "Private" : "Public"} score</th>
-                    <th className="is-num">Entries</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orderedRows.map((entry, idx) => {
-                    const currentRank = idx + 1;
-                    const delta = publicRanks[entry.id] - privateRanks[entry.id];
-                    const displayScore = isPrivate ? entry.privateScore : entry.publicScore;
-                    return (
-                      <tr
-                        key={entry.id}
-                        className={`lb-row ${entry.isYou ? "is-you" : ""} ${
-                          hoveredTeamId === entry.id ? "is-highlighted" : ""
-                        }`}
-                        onMouseEnter={() => setHoveredTeamId(entry.id)}
-                        onMouseLeave={() => setHoveredTeamId(null)}
-                      >
-                        <td className="lb-rank tabular">{currentRank}</td>
-                        <td>
-                          <span className="lb-team-cell">
-                            {entry.team}
-                            {entry.isYou ? <span className="lb-you-pill">You</span> : null}
-                          </span>
-                        </td>
-                        <td className="is-num tabular">
-                          {isPrivate ? (
-                            <span
-                              className={`delta-badge ${
-                                delta > 0 ? "delta-up" : delta < 0 ? "delta-down" : "delta-flat"
-                              }`}
-                            >
-                              {delta > 0 ? `▲ +${delta}` : delta < 0 ? `▼ ${delta}` : "— 0"}
-                            </span>
-                          ) : (
-                            <span className="delta-badge delta-flat">Live</span>
-                          )}
-                        </td>
-                        <td
-                          className={`is-num tabular lb-score-val ${
-                            isPrivate ? "is-private" : ""
-                          }`}
-                        >
-                          {displayScore.toFixed(activeBoard.precision)}
-                        </td>
-                        <td className="is-num tabular">{entry.submissions}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ScoreLineCard
+            board={showcaseBoard}
+            isPrivate={isPrivate}
+            badgeText={isPrivate ? "Private split revealed" : "Public 30% split"}
+            hoveredTeamId={hoveredTeamId}
+            onHoverTeam={setHoveredTeamId}
+            showLegendPrivate
+          />
         </div>
       </section>
 
-      {/* 4. Wide Competition Rows */}
-      <section id="competitions" className="arena-section">
-        <div className="arena-container arena-reveal">
-          <div className="section-header">
-            <div>
-              <span className="section-kicker">Editorial list layout</span>
-              <h2 className="section-title">Active Competitions</h2>
-              <p className="section-sub">
-                Full-width rows replace boxy card grids — pairing metric pills, countdowns, and a
-                miniature Score Line spark that wakes up on hover. Click any row to open the drawer.
-              </p>
-            </div>
-          </div>
-
-          <div className="comp-list">
-            {COMPETITIONS.map((comp) => (
-              <button
-                key={comp.id}
-                type="button"
-                className="comp-row"
-                onClick={() => setSelectedComp(comp)}
-                data-cursor="View"
-              >
-                <span className="comp-index tabular">{comp.index}</span>
-                <div className="comp-title-group">
-                  <h3 className="comp-name">{comp.title}</h3>
-                  <p className="comp-brief">{comp.brief}</p>
-                </div>
-                <div className="comp-meta">
-                  <span
-                    className={`metric-pill ${
-                      comp.higherIsBetter ? "" : "metric-pill--orchid"
-                    }`}
-                  >
-                    {comp.metric}
-                  </span>
-                  <span className="comp-deadline">{comp.deadline}</span>
-                </div>
-                <div className="comp-spark" aria-hidden="true">
-                  <div className="comp-spark-track">
-                    {comp.spark.map((pos, i) => (
-                      <span
-                        key={`${comp.id}-sp-${i}`}
-                        className={`comp-spark-dot ${i === comp.spark.length - 1 ? "is-lead" : ""}`}
-                        style={{ "--x": `${pos}%` }}
-                      />
-                    ))}
-                  </div>
-                  <span className="comp-spark-caption tabular">{comp.teams} teams</span>
-                </div>
-                <span className="comp-arrow" aria-hidden="true">
-                  →
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Dataset Preview Slab */}
-      <section id="datasets" className="arena-section arena-section--surface">
+      {/* Dataset Preview Slab */}
+      <section id="datasets" className="arena-section">
         <div className="arena-container arena-reveal">
           <div className="section-header">
             <div>
@@ -1279,8 +1074,8 @@ export default function ArenaShowcase() {
         </div>
       </section>
 
-      {/* 6. Cosmetic Status Strip (UI badge & pulse preview) */}
-      <section className="arena-section">
+      {/* Cosmetic Status Strip */}
+      <section className="arena-section arena-section--surface">
         <div className="arena-container arena-reveal">
           <div className="section-header">
             <div>
@@ -1336,70 +1131,1063 @@ export default function ArenaShowcase() {
           </div>
         </div>
       </section>
+    </>
+  );
+}
 
-      {/* 7. Live Palette & Typography Specimen */}
-      <section id="specimen" className="arena-section arena-section--surface">
-        <div className="arena-container arena-reveal">
-          <div className="section-header">
+/* ============================================================================
+   Page 2: Dedicated Competitions Directory (#/competitions)
+   ============================================================================ */
+
+function CompetitionsView({ compState, onRetry, onOpenComp }) {
+  return (
+    <main className="page-shell page-enter">
+      <div className="arena-container">
+        <div className="section-header">
+          <div>
+            <span className="section-kicker">Arena directory</span>
+            <h1 className="section-title">Active Competitions</h1>
+            <p className="section-sub">
+              Pick a competition to open its dedicated live Score Line leaderboard alongside the
+              data download and CSV submission panel.
+            </p>
+          </div>
+          {compState.status === "ready" ? (
+            <span className="count-pill tabular">
+              {compState.items.length}{" "}
+              {compState.items.length === 1 ? "competition" : "competitions"}
+            </span>
+          ) : null}
+        </div>
+
+        {compState.status === "loading" ? (
+          <div className="page-state-card">
+            <span className="status-spinner status-spinner--brand" aria-hidden="true" />
+            <span>Loading competitions from Arena API…</span>
+          </div>
+        ) : compState.status === "error" ? (
+          <div className="page-state-card is-error">
             <div>
-              <span className="section-kicker">AINS Edition V tokens</span>
-              <h2 className="section-title">Palette &amp; Type Specimen</h2>
-              <p className="section-sub">
-                Click any color role swatch to copy its exact hex value. Raw swatches are paired
-                with WCAG AA companions where needed for body copy and chart text.
+              <strong>Could not load competitions</strong>
+              <p className="page-state-copy">
+                {compState.error || "Make sure Arena.Api is running on localhost:5114."}
+              </p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+              Retry
+            </button>
+          </div>
+        ) : compState.items.length === 0 ? (
+          <div className="page-state-card">
+            <div>
+              <strong>No competitions published yet</strong>
+              <p className="page-state-copy">
+                Once competitions are created in the backend, they will appear here.
               </p>
             </div>
           </div>
-
-          <div className="specimen-grid">
-            <div className="swatch-grid">
-              {PALETTE_SWATCHES.map((swatch) => (
-                <button
-                  key={swatch.hex}
-                  type="button"
-                  className="swatch-card"
-                  onClick={() => handleCopyHex(swatch.hex)}
-                  data-cursor="Copy"
-                >
-                  <div
-                    className="swatch-color"
-                    style={{ "--swatch-hex": swatch.hex }}
-                  >
-                    <span className="swatch-contrast">{swatch.contrast}</span>
-                  </div>
-                  <div className="swatch-info">
-                    <div className="swatch-role">{swatch.role}</div>
-                    <div className="swatch-hex">{swatch.hex}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div className="type-specimen-card">
-              <div>
-                <div className="type-label">Display · Clash Display 700</div>
-                <p className="type-display-sample">Rank #01<br />0.8781</p>
-              </div>
-              <div>
-                <div className="type-label">Body · Archivo 400 / 600</div>
-                <p className="type-body-sample">
-                  Designed for dense competition tables, rules markdown, and crisp metadata without
-                  sacrificing personality.
-                </p>
-              </div>
-              <div>
-                <div className="type-label">Tabular numerals check</div>
-                <div className="type-tabular-demo tabular">
-                  <span>1111.0114</span>
-                  <span>8888.9886</span>
+        ) : (
+          <div className="comp-list">
+            {compState.items.map((comp) => (
+              <button
+                key={comp.id}
+                type="button"
+                className="comp-row"
+                onClick={() => onOpenComp(comp)}
+                data-cursor="Open"
+              >
+                <span className="comp-index tabular">{comp.index}</span>
+                <div className="comp-title-group">
+                  <h2 className="comp-name">{comp.title}</h2>
+                  <p className="comp-brief">{comp.brief}</p>
                 </div>
-              </div>
+                <div className="comp-meta">
+                  <span
+                    className={`metric-pill ${
+                      comp.higherIsBetter ? "" : "metric-pill--orchid"
+                    }`}
+                  >
+                    {comp.metric}
+                  </span>
+                  <span className="comp-deadline">{comp.deadline}</span>
+                </div>
+                <div className="comp-spark" aria-hidden="true">
+                  <div className="comp-spark-track">
+                    {comp.spark.map((pos, i) => (
+                      <span
+                        key={`${comp.id}-sp-${i}`}
+                        className={`comp-spark-dot ${i === comp.spark.length - 1 ? "is-lead" : ""}`}
+                        style={{ "--x": `${pos}%` }}
+                      />
+                    ))}
+                  </div>
+                  <span className="comp-spark-caption tabular">{comp.status}</span>
+                </div>
+                <span className="comp-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/* ============================================================================
+   Page 3: Dedicated Competition Detail (#/competitions/<slug>)
+   Live Score Line + Sticky Non-Blocking Side Panel
+   ============================================================================ */
+
+function CompetitionDetailView({
+  slug,
+  initialCard,
+  mockUser,
+  fxEnabled,
+  panelOpen,
+  onTogglePanel,
+  onBack,
+  requireAuth,
+  showToast,
+}) {
+  const [detailState, setDetailState] = useState({
+    slug: null,
+    status: "loading",
+    data: null,
+    error: "",
+  });
+  const [liveState, setLiveState] = useState({
+    slug: null,
+    status: "loading",
+    items: [],
+  });
+  const [mySubs, setMySubs] = useState({ slug: null, items: [] });
+  const [subRefreshTick, setSubRefreshTick] = useState(0);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [boardMode, setBoardMode] = useState("live");
+  const [showcaseMetric, setShowcaseMetric] = useState("mae");
+  const [showcasePhase, setShowcasePhase] = useState("public");
+  const [hoveredTeamId, setHoveredTeamId] = useState(null);
+
+  const fileInputRef = useRef(null);
+  const myName = mockUser?.name;
+
+  // Fetch full competition details for this slug
+  useEffect(() => {
+    let alive = true;
+    api
+      .competition(slug)
+      .then((d) => {
+        if (alive) setDetailState({ slug, status: "ready", data: d, error: "" });
+      })
+      .catch((err) => {
+        if (alive)
+          setDetailState({
+            slug,
+            status: "error",
+            data: null,
+            error: err?.message || "Could not load competition details.",
+          });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [slug]);
+
+  // Poll live leaderboard strictly for this slug
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .leaderboard(slug)
+        .then((r) => {
+          if (alive) {
+            setLiveState({
+              slug,
+              status: "ready",
+              items: Array.isArray(r?.items) ? r.items : [],
+            });
+          }
+        })
+        .catch(() => {
+          if (alive) {
+            setLiveState((prev) =>
+              prev.slug === slug ? prev : { slug, status: "error", items: [] }
+            );
+          }
+        });
+    load();
+    const t = setInterval(load, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [slug]);
+
+  // Poll signed-in user's submissions strictly for this slug
+  useEffect(() => {
+    if (!myName) return undefined;
+    let alive = true;
+    const load = () =>
+      api
+        .mySubmissions(slug)
+        .then((items) => {
+          if (alive) setMySubs({ slug, items: Array.isArray(items) ? items : [] });
+        })
+        .catch(() => {
+          if (alive) setMySubs({ slug, items: [] });
+        });
+    load();
+    const t = setInterval(load, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [slug, myName, subRefreshTick]);
+
+  const currentDetail =
+    detailState.slug === slug
+      ? detailState
+      : { slug, status: "loading", data: null, error: "" };
+
+  const currentLive =
+    liveState.slug === slug
+      ? liveState
+      : { slug, status: "loading", items: [] };
+
+  const visibleSubs = myName && mySubs.slug === slug ? mySubs.items : [];
+
+  const comp = useMemo(() => {
+    const base =
+      initialCard ||
+      (currentDetail.data
+        ? toCard(currentDetail.data, 0)
+        : {
+            id: slug,
+            slug,
+            index: "01",
+            title: slug,
+            host: "",
+            brief: "",
+            status: "Open",
+            metric: "MAE",
+            higherIsBetter: false,
+            deadline: "",
+            csvFormat: "id,target\n1,0\n2,0\n3,0",
+            rules: [],
+            trainFile: null,
+            testFile: null,
+          });
+    if (!currentDetail.data) return base;
+    const d = currentDetail.data;
+    const files = Array.isArray(d.files) ? d.files : [];
+    const findFile = (kind) =>
+      files.find(
+        (f) =>
+          f &&
+          f.id != null &&
+          f.id !== "" &&
+          String(f.kind || "").toLowerCase() === kind.toLowerCase()
+      ) || null;
+    return {
+      ...base,
+      title: d.title || base.title,
+      host: d.host || base.host,
+      status: d.status || base.status,
+      deadline: d.endsAt ? deadlineLabel(d.endsAt, d.status || base.status) : base.deadline,
+      brief: d.description ?? base.brief,
+      rules:
+        typeof d.rules === "string"
+          ? d.rules
+              .split("\n")
+              .map((x) => x.trim())
+              .filter(Boolean)
+          : [],
+      trainFile: findFile("Train"),
+      testFile: findFile("Test"),
+    };
+  }, [initialCard, currentDetail.data, slug]);
+
+  const liveBoard = useMemo(
+    () =>
+      currentLive.status === "ready" && currentLive.items.length > 0
+        ? boardFromApi(comp.title, currentLive.items, myName)
+        : null,
+    [currentLive.status, currentLive.items, comp.title, myName]
+  );
+
+  const isShowcase = boardMode === "showcase";
+  const activeBoard = isShowcase ? METRIC_BOARDS[showcaseMetric] : liveBoard;
+  const isPrivate = isShowcase && showcasePhase === "private";
+  const metricKeys = Object.keys(METRIC_BOARDS);
+
+  const handleFilePicked = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      await api.submit(slug, file);
+      showToast("Uploaded. Queued for scoring.");
+      setSubRefreshTick((n) => n + 1);
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
+  const handleDownload = async (file, fallbackName) => {
+    if (!file || downloadingId != null) return;
+    setDownloadingId(file.id);
+    try {
+      const savedAs = await downloadCompetitionFile(slug, file, fallbackName);
+      showToast(`Downloaded ${savedAs}`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const downloadItems = [
+    { kind: "Train", file: comp.trainFile, fallbackName: "train.csv", label: "Train data" },
+    { kind: "Test", file: comp.testFile, fallbackName: "test.csv", label: "Test data" },
+  ];
+
+  if (currentDetail.status === "error" && !initialCard) {
+    return (
+      <main className="page-shell page-enter">
+        <div className="arena-container">
+          <button type="button" className="back-link" onClick={onBack}>
+            ← All competitions
+          </button>
+          <div className="page-state-card is-error">
+            <div>
+              <strong>Competition not found</strong>
+              <p className="page-state-copy">{currentDetail.error}</p>
             </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onBack}>
+              Back to directory
+            </button>
           </div>
         </div>
-      </section>
+      </main>
+    );
+  }
 
-      {/* 8. Dark Violet Spotlight Footer */}
+  return (
+    <main className="page-shell page-enter">
+      <div className="arena-container arena-container--wide">
+        <header className="comp-detail-header">
+          <div className="comp-detail-header-main">
+            <button type="button" className="back-link" onClick={onBack} data-cursor="Back">
+              ← All competitions
+            </button>
+
+            <div className="comp-detail-badges">
+              <span
+                className={`metric-pill ${comp.higherIsBetter ? "" : "metric-pill--orchid"}`}
+              >
+                {comp.metric}
+              </span>
+              <span className="comp-status-pill">{comp.status}</span>
+              {comp.deadline ? <span className="comp-deadline">{comp.deadline}</span> : null}
+            </div>
+
+            <h1 className="comp-detail-title">{comp.title}</h1>
+            {comp.host ? <p className="comp-detail-host">Hosted by {comp.host}</p> : null}
+          </div>
+
+          <div className="comp-detail-actions">
+            <button
+              type="button"
+              className={`btn ${panelOpen ? "btn-secondary" : "btn-primary"} btn-sm`}
+              onClick={onTogglePanel}
+              aria-expanded={panelOpen}
+              aria-controls="comp-side-panel"
+              data-cursor={panelOpen ? "Hide" : "Open"}
+            >
+              {panelOpen ? "Hide data & submit" : "Open data & submit"}
+            </button>
+          </div>
+        </header>
+
+        <div className={`comp-workspace ${panelOpen ? "" : "is-panel-closed"}`}>
+          {/* Left column: live Score Line & leaderboard (never blurred or covered) */}
+          <div className="comp-board-col">
+            <div className="comp-board-toolbar">
+              <div className="comp-board-label">
+                {isShowcase ? (
+                  <span className="comp-mode-pill is-sample">Preview · Sample data</span>
+                ) : (
+                  <span className="comp-mode-pill is-live">
+                    <span className="live-dot" aria-hidden="true" />
+                    Live leaderboard
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setHoveredTeamId(null);
+                  setBoardMode((m) => (m === "live" ? "showcase" : "live"));
+                }}
+              >
+                {isShowcase ? "Back to live leaderboard" : "Preview with sample data"}
+              </button>
+            </div>
+
+            {isShowcase ? (
+              <div className="scoreline-controls">
+                <div
+                  className="segmented-tabs"
+                  role="tablist"
+                  aria-label="Preview metric"
+                  style={{
+                    "--tab-index": metricKeys.indexOf(showcaseMetric),
+                    "--tab-count": metricKeys.length,
+                  }}
+                >
+                  <span className="segmented-pill-bg" aria-hidden="true" />
+                  {metricKeys.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={showcaseMetric === key}
+                      className={`segmented-tab ${showcaseMetric === key ? "is-active" : ""}`}
+                      onClick={() => {
+                        setShowcaseMetric(key);
+                        setHoveredTeamId(null);
+                      }}
+                    >
+                      {METRIC_BOARDS[key].label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="phase-switch" role="group" aria-label="Leaderboard split">
+                  <button
+                    type="button"
+                    className={`phase-btn ${!isPrivate ? "is-public-active" : ""}`}
+                    onClick={() => setShowcasePhase("public")}
+                  >
+                    <span className="phase-dot" aria-hidden="true" />
+                    Public
+                  </button>
+                  <button
+                    type="button"
+                    className={`phase-btn ${isPrivate ? "is-private-active" : ""}`}
+                    onClick={() => setShowcasePhase("private")}
+                  >
+                    <span className="phase-dot" aria-hidden="true" />
+                    Finalized
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <ScoreLineCard
+              board={activeBoard}
+              isPrivate={isPrivate}
+              badgeText={
+                isShowcase
+                  ? isPrivate
+                    ? "Sample private split"
+                    : "Sample public split"
+                  : "Live from the Arena API"
+              }
+              hoveredTeamId={hoveredTeamId}
+              onHoverTeam={setHoveredTeamId}
+              compact
+              showLegendPrivate={isShowcase}
+              emptyState={
+                <div className="scoreline-empty">
+                  {currentLive.status === "loading" ? (
+                    <>
+                      <span className="status-spinner status-spinner--brand" aria-hidden="true" />
+                      <h3 className="scoreline-empty-title">Loading live leaderboard…</h3>
+                    </>
+                  ) : currentLive.status === "error" ? (
+                    <>
+                      <h3 className="scoreline-empty-title">Could not load leaderboard</h3>
+                      <p className="scoreline-empty-copy">
+                        Check that Arena.Api is running. We&apos;ll keep retrying automatically.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <h3 className="scoreline-empty-title">No scored submissions yet</h3>
+                      <p className="scoreline-empty-copy">
+                        Download the dataset and upload your first prediction CSV from the panel
+                        {panelOpen ? " on the side" : " above"} to appear on this Score Line.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setBoardMode("showcase")}
+                      >
+                        Preview Score Line with sample data
+                      </button>
+                    </>
+                  )}
+                </div>
+              }
+            />
+          </div>
+
+          {/* Right column: docked sticky Data & Submit side panel (no blur / no backdrop) */}
+          <aside
+            id="comp-side-panel"
+            className="comp-side-slot"
+            aria-label="Competition data and submission panel"
+            aria-hidden={!panelOpen}
+          >
+            <div className="comp-side-panel">
+              <div className="comp-side-head">
+                <div>
+                  <span className="drawer-block-title">Workspace</span>
+                  <h2 className="comp-side-title">Data &amp; Submit</h2>
+                </div>
+                <button
+                  type="button"
+                  className="icon-close-btn"
+                  onClick={onTogglePanel}
+                  aria-label="Hide side panel"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="drawer-actions comp-side-actions">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  hidden
+                  onChange={handleFilePicked}
+                />
+                <MagneticButton
+                  className="btn btn-primary"
+                  magnetic={fxEnabled}
+                  cursorLabel="Upload"
+                  onClick={() =>
+                    requireAuth("Sign in to submit predictions.", () =>
+                      fileInputRef.current?.click()
+                    )
+                  }
+                >
+                  Upload predictions (CSV)
+                </MagneticButton>
+
+                {downloadItems.map(({ kind, file, fallbackName, label }) => {
+                  const isLoading = currentDetail.status === "loading";
+                  const isDownloading = Boolean(file) && downloadingId === file.id;
+                  const isMissing = currentDetail.status === "ready" && !file;
+                  const isDisabled = !file || downloadingId != null;
+                  const displayName = file?.fileName || fallbackName;
+
+                  return (
+                    <div key={kind} className="download-group">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={isDisabled}
+                        onClick={() =>
+                          requireAuth(`Sign in to download ${displayName}.`, () =>
+                            handleDownload(file, fallbackName)
+                          )
+                        }
+                      >
+                        {isLoading
+                          ? `Loading ${fallbackName}…`
+                          : isDownloading
+                            ? `Downloading ${displayName}…`
+                            : !file
+                              ? `${label} unavailable`
+                              : `Download ${displayName}`}
+                      </button>
+                      {isMissing ? (
+                        <p className="download-hint">
+                          No {fallbackName} uploaded for this competition yet.
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {currentDetail.status === "error" && initialCard ? (
+                <p className="panel-note is-warn">
+                  Full competition details could not be loaded; showing summary info.
+                </p>
+              ) : null}
+
+              {comp.brief ? (
+                <p className="comp-side-desc">{comp.brief}</p>
+              ) : currentDetail.status === "loading" ? (
+                <p className="comp-side-desc">Loading description…</p>
+              ) : null}
+
+              <div className="drawer-info-block">
+                <h3 className="drawer-block-title">Expected submission format</h3>
+                <pre className="drawer-code">{comp.csvFormat}</pre>
+              </div>
+
+              <div className="drawer-info-block">
+                <h3 className="drawer-block-title">Competition rules</h3>
+                {comp.rules.length > 0 ? (
+                  <ul className="drawer-rules-list">
+                    {comp.rules.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="panel-note">
+                    {currentDetail.status === "loading"
+                      ? "Loading rules…"
+                      : "No additional rules published yet."}
+                  </p>
+                )}
+              </div>
+
+              <div className="drawer-info-block">
+                <h3 className="drawer-block-title">My submissions</h3>
+                {!mockUser ? (
+                  <p className="panel-note">Sign in to track your queued and scored CSV entries.</p>
+                ) : visibleSubs.length === 0 ? (
+                  <p className="panel-note">No submissions yet for this competition.</p>
+                ) : (
+                  <ul className="sub-list">
+                    {visibleSubs.map((sub) => (
+                      <li key={sub.id} className="sub-item">
+                        <div className="sub-item-top">
+                          <span className={`sub-status ${submissionToneClass(sub.status)}`}>
+                            {sub.status}
+                          </span>
+                          <span className="sub-time tabular">
+                            {new Date(sub.createdAt).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        {sub.score != null ? (
+                          <div className="sub-score tabular">MAE {sub.score.toFixed(3)}</div>
+                        ) : null}
+                        {sub.error ? <div className="sub-error">{sub.error}</div> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/* ============================================================================
+   Main Application Shell
+   ============================================================================ */
+
+export default function ArenaShowcase() {
+  const [fxEnabled, setFxEnabled] = useState(true);
+  const [canHoverPointer, setCanHoverPointer] = useState(true);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  // Hash router state
+  const [route, setRoute] = useState(() => parseHashRoute(window.location.hash));
+  const pendingScrollRef = useRef(null);
+
+  // Side panel state for competition detail workspace (starts open on desktop)
+  const [panelOpen, setPanelOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth > 1024 : true
+  );
+
+  // Competitions directory state
+  const [compState, setCompState] = useState({
+    status: "loading",
+    items: [],
+    error: "",
+  });
+
+  // Auth & non-blocking prompt
+  const [mockUser, setMockUser] = useState(null);
+  const [promptDismissed, setPromptDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(PROMPT_DISMISS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [authModal, setAuthModal] = useState({
+    open: false,
+    mode: "login",
+    reason: "",
+    pendingAction: null,
+  });
+  const [authForm, setAuthForm] = useState({ username: "", email: "", password: "" });
+  const [authError, setAuthError] = useState("");
+
+  // Footer spotlight
+  const footerRef = useRef(null);
+
+  // Toast
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message) => {
+    setToast(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const navigate = useCallback((hash, opts = {}) => {
+    const nextHash = hash.startsWith("#") ? hash : `#${hash}`;
+    if (window.location.hash === nextHash) {
+      if (opts.scrollToId) {
+        document.getElementById(opts.scrollToId)?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+      return;
+    }
+    pendingScrollRef.current = opts.scrollToId || null;
+    window.location.hash = nextHash;
+  }, []);
+
+  // Sync hash changes
+  useEffect(() => {
+    const syncRoute = () => setRoute(parseHashRoute(window.location.hash));
+    window.addEventListener("hashchange", syncRoute);
+    return () => window.removeEventListener("hashchange", syncRoute);
+  }, []);
+
+  // Scroll behavior and reveal observer on route changes
+  useEffect(() => {
+    const targetId = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+
+    if (targetId) {
+      requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    const nodes = document.querySelectorAll(".arena-reveal");
+    if (!nodes.length) return undefined;
+    if (!("IntersectionObserver" in window)) {
+      nodes.forEach((n) => n.classList.add("is-visible"));
+      return undefined;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1 }
+    );
+    nodes.forEach((n) => obs.observe(n));
+    return () => obs.disconnect();
+  }, [route.page, route.slug]);
+
+  // Detect coarse pointer / touch screens
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const sync = () => setCanHoverPointer(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // Scroll listener for navbar frosting
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 36);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Escape key closes auth modal (keeps docked side panel open)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setAuthModal((prev) => ({ ...prev, open: false }));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Initial auth check
+  useEffect(() => {
+    api
+      .me()
+      .then((u) => setMockUser({ name: u.username, roles: u.roles }))
+      .catch(() => {});
+  }, []);
+
+  // Load competitions directory
+  const loadCompetitions = useCallback(() => {
+    api
+      .competitions()
+      .then((r) => {
+        const items = Array.isArray(r?.items) ? r.items.map(toCard) : [];
+        setCompState({ status: "ready", items, error: "" });
+      })
+      .catch((err) => {
+        setCompState({
+          status: "error",
+          items: [],
+          error: err?.message || "Failed to fetch competitions.",
+        });
+      });
+  }, []);
+
+  useEffect(() => {
+    loadCompetitions();
+  }, [loadCompetitions]);
+
+  const handleDismissPrompt = () => {
+    setPromptDismissed(true);
+    try {
+      window.localStorage.setItem(PROMPT_DISMISS_KEY, "1");
+    } catch {
+      /* ignore storage errors */
+    }
+  };
+
+  const handleRestorePrompt = () => {
+    setPromptDismissed(false);
+    try {
+      window.localStorage.removeItem(PROMPT_DISMISS_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const requireAuth = useCallback(
+    (reason, pendingAction) => {
+      if (mockUser) {
+        pendingAction?.();
+        return;
+      }
+      setAuthModal({ open: true, mode: "login", reason, pendingAction });
+    },
+    [mockUser]
+  );
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    try {
+      const user =
+        authModal.mode === "login"
+          ? await api.login(authForm.email, authForm.password)
+          : await api.register(authForm.username, authForm.email, authForm.password);
+      setMockUser({ name: user.username, roles: user.roles });
+      const action = authModal.pendingAction;
+      setAuthModal({ open: false, mode: "login", reason: "", pendingAction: null });
+      handleDismissPrompt();
+      showToast(`Signed in as ${user.username}`);
+      if (action) action();
+    } catch (err) {
+      setAuthError(err.message);
+    }
+  };
+
+  const handleFooterMove = (e) => {
+    if (!fxEnabled || !footerRef.current) return;
+    const rect = footerRef.current.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    footerRef.current.style.setProperty("--spot-x", `${px.toFixed(1)}%`);
+    footerRef.current.style.setProperty("--spot-y", `${py.toFixed(1)}%`);
+  };
+
+  const selectedInitialCard = useMemo(
+    () =>
+      route.slug
+        ? compState.items.find((c) => c.slug === route.slug) || null
+        : null,
+    [compState.items, route.slug]
+  );
+
+  const customCursorActive = fxEnabled && canHoverPointer;
+  const showCornerPrompt =
+    !mockUser &&
+    !promptDismissed &&
+    !(route.page === "competition-detail" && panelOpen);
+
+  return (
+    <div
+      className={`arena-root ${customCursorActive ? "arena-custom-cursor" : ""} ${
+        fxEnabled ? "" : "arena-calm"
+      }`}
+    >
+      <CustomCursor enabled={customCursorActive} />
+
+      {/* 1. Floating Navigation Bar */}
+      <div className="arena-nav-wrap">
+        <header className={`arena-nav ${isScrolled ? "is-scrolled" : ""}`}>
+          <button
+            type="button"
+            className="nav-brand"
+            data-cursor="Home"
+            onClick={() => navigate("#/")}
+          >
+            <span className="nav-brand-mark" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+                <path
+                  d="M4 22C7.5 11 11.5 6 14 6C16.5 6 20.5 11 24 22"
+                  stroke="#4D277C"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+                <circle cx="14" cy="14" r="3" fill="#5CB9AA" />
+                <circle cx="21" cy="9" r="2.2" fill="#BA5EA0" />
+              </svg>
+            </span>
+            ARENA
+          </button>
+
+          <nav className="nav-links" aria-label="Primary navigation">
+            <button
+              type="button"
+              className={`nav-link ${route.page === "home" ? "is-active" : ""}`}
+              data-cursor="Home"
+              onClick={() => navigate("#/")}
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              className={`nav-link ${
+                route.page === "competitions" || route.page === "competition-detail"
+                  ? "is-active"
+                  : ""
+              }`}
+              data-cursor="Explore"
+              onClick={() => navigate("#/competitions")}
+            >
+              Competitions
+            </button>
+            <button
+              type="button"
+              className="nav-link"
+              data-cursor="Jump"
+              onClick={() => navigate("#/", { scrollToId: "datasets" })}
+            >
+              Datasets
+            </button>
+          </nav>
+
+          <div className="nav-actions">
+            <button
+              type="button"
+              className={`fx-toggle ${fxEnabled ? "is-on" : ""}`}
+              onClick={() => setFxEnabled((v) => !v)}
+              aria-pressed={fxEnabled}
+              data-cursor={fxEnabled ? "Calm" : "Motion"}
+            >
+              <span className="fx-indicator" aria-hidden="true" />
+              {fxEnabled ? "FX ON" : "CALM"}
+            </button>
+
+            {mockUser ? (
+              <button
+                type="button"
+                className="auth-user-pill"
+                onClick={() => {
+                  setMockUser(null);
+                  api.logout().catch(() => {});
+                  showToast("Signed out");
+                }}
+                data-cursor="Sign out"
+              >
+                <span className="auth-avatar">{mockUser.name.slice(0, 1).toUpperCase()}</span>
+                {mockUser.name}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    setAuthModal({
+                      open: true,
+                      mode: "login",
+                      reason: "Sign in to join competitions, submit CSVs, or download datasets.",
+                      pendingAction: null,
+                    })
+                  }
+                >
+                  Sign in
+                </button>
+                <MagneticButton
+                  className="btn btn-primary btn-sm"
+                  magnetic={fxEnabled}
+                  cursorLabel="Join"
+                  onClick={() =>
+                    setAuthModal({
+                      open: true,
+                      mode: "register",
+                      reason: "Create a free account to submit predictions and track scores.",
+                      pendingAction: null,
+                    })
+                  }
+                >
+                  <span className="btn-dot" aria-hidden="true" />
+                  Join Arena
+                </MagneticButton>
+              </>
+            )}
+          </div>
+        </header>
+      </div>
+
+      {/* 2. Active Page View */}
+      {route.page === "competitions" ? (
+        <CompetitionsView
+          compState={compState}
+          onRetry={() => {
+            setCompState({ status: "loading", items: [], error: "" });
+            loadCompetitions();
+          }}
+          onOpenComp={(comp) =>
+            navigate(`#/competitions/${encodeURIComponent(comp.slug)}`)
+          }
+        />
+      ) : route.page === "competition-detail" ? (
+        <CompetitionDetailView
+          key={route.slug}
+          slug={route.slug}
+          initialCard={selectedInitialCard}
+          mockUser={mockUser}
+          fxEnabled={fxEnabled}
+          panelOpen={panelOpen}
+          onTogglePanel={() => setPanelOpen((v) => !v)}
+          onBack={() => navigate("#/competitions")}
+          requireAuth={requireAuth}
+          showToast={showToast}
+        />
+      ) : (
+        <HomeView
+          fxEnabled={fxEnabled}
+          navigate={navigate}
+          requireAuth={requireAuth}
+          showToast={showToast}
+        />
+      )}
+
+      {/* 3. Dark Violet Spotlight Footer */}
       <footer
         ref={footerRef}
         className="arena-footer arena-dark-focus"
@@ -1411,38 +2199,55 @@ export default function ArenaShowcase() {
             <div>
               <h2 className="footer-wordmark">ARENA</h2>
               <p className="footer-tagline">
-                Placeholder brand for the competition showcase. Built with React JSX, separated CSS
-                tokens, and zero backend dependencies.
+                Local competition platform wired to ASP.NET Core, PostgreSQL, and live CSV
+                scoring.
               </p>
               <span className="footer-electric-pill">
                 <span className="fx-indicator" aria-hidden="true" />
-                #7FFFEB on #4D277C · 9.2:1 AAA
+                Live Arena Build
               </span>
             </div>
 
             <div>
-              <h3 className="footer-col-title">Surfaces</h3>
+              <h3 className="footer-col-title">Pages</h3>
               <ul className="footer-link-list">
                 <li>
-                  <a href="#score-line" className="footer-link">Score Line</a>
+                  <button type="button" className="footer-link" onClick={() => navigate("#/")}>
+                    Home
+                  </button>
                 </li>
                 <li>
-                  <a href="#competitions" className="footer-link">Competitions</a>
+                  <button
+                    type="button"
+                    className="footer-link"
+                    onClick={() => navigate("#/competitions")}
+                  >
+                    Competitions
+                  </button>
                 </li>
                 <li>
-                  <a href="#datasets" className="footer-link">Datasets</a>
+                  <button
+                    type="button"
+                    className="footer-link"
+                    onClick={() => navigate("#/", { scrollToId: "datasets" })}
+                  >
+                    Datasets
+                  </button>
                 </li>
               </ul>
             </div>
 
             <div>
-              <h3 className="footer-col-title">Design</h3>
+              <h3 className="footer-col-title">Showcase</h3>
               <ul className="footer-link-list">
                 <li>
-                  <a href="#specimen" className="footer-link">Color roles</a>
-                </li>
-                <li>
-                  <a href="#specimen" className="footer-link">Type specimen</a>
+                  <button
+                    type="button"
+                    className="footer-link"
+                    onClick={() => navigate("#/", { scrollToId: "score-line" })}
+                  >
+                    Score Line demo
+                  </button>
                 </li>
                 <li>
                   <button
@@ -1457,7 +2262,7 @@ export default function ArenaShowcase() {
             </div>
 
             <div>
-              <h3 className="footer-col-title">Demo controls</h3>
+              <h3 className="footer-col-title">Controls</h3>
               <ul className="footer-link-list">
                 <li>
                   <button type="button" className="footer-link" onClick={handleRestorePrompt}>
@@ -1468,9 +2273,9 @@ export default function ArenaShowcase() {
                   <button
                     type="button"
                     className="footer-link"
-                    onClick={() => setSelectedComp(COMPETITIONS[0])}
+                    onClick={() => navigate("#/competitions")}
                   >
-                    Open drawer preview
+                    Browse competitions
                   </button>
                 </li>
               </ul>
@@ -1478,97 +2283,19 @@ export default function ArenaShowcase() {
           </div>
 
           <div className="footer-bottom">
-            <span>AINS Edition V palette showcase · Mock data only</span>
+            <span>Arena competition platform · AINS Edition V</span>
             <span>Clash Display + Archivo · Reduced-motion safe</span>
           </div>
         </div>
       </footer>
 
-      {/* 9. Slide-Over Competition Detail Drawer */}
-      {selectedComp ? (
-        <div
-          className="drawer-backdrop"
-          onClick={() => setSelectedComp(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedComp.title}
-        >
-          <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-head">
-              <div>
-                <span
-                  className={`metric-pill ${
-                    selectedComp.higherIsBetter ? "" : "metric-pill--orchid"
-                  }`}
-                >
-                  {selectedComp.metric} · {selectedComp.deadline}
-                </span>
-                <h2 className="drawer-title">{selectedComp.title}</h2>
-              </div>
-              <button
-                type="button"
-                className="icon-close-btn"
-                onClick={() => setSelectedComp(null)}
-                aria-label="Close details drawer"
-              >
-                ×
-              </button>
-            </div>
-
-            <p className="dataset-desc">{selectedComp.brief}</p>
-
-            <div className="drawer-info-block">
-              <h3 className="drawer-block-title">Expected submission format</h3>
-              <pre className="drawer-code">{selectedComp.csvFormat}</pre>
-            </div>
-
-            <div className="drawer-info-block">
-              <h3 className="drawer-block-title">Competition rules (preview)</h3>
-              <ul className="drawer-rules-list">
-                {selectedComp.rules.map((rule) => (
-                  <li key={rule}>{rule}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="drawer-actions">
-              <MagneticButton
-                className="btn btn-primary"
-                magnetic={fxEnabled}
-                cursorLabel="Join"
-                onClick={() =>
-                  requireAuth(
-                    `Sign in to join ${selectedComp.title}.`,
-                    () => showToast(`Joined ${selectedComp.title} (mock)`)
-                  )
-                }
-              >
-                Join competition
-              </MagneticButton>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() =>
-                  requireAuth(
-                    `Sign in to download ${selectedComp.fileName}.`,
-                    () => showToast(`Mock download started: ${selectedComp.fileName}`)
-                  )
-                }
-              >
-                Download data
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* 10. Non-Blocking Corner Sign-In Prompt */}
-      {!mockUser && !promptDismissed ? (
+      {/* 4. Non-Blocking Corner Sign-In Prompt */}
+      {showCornerPrompt ? (
         <aside className="corner-prompt" aria-label="Sign in suggestion">
           <h3 className="corner-prompt-title">Sign in now, or browse later.</h3>
           <p className="corner-prompt-copy">
             Preview every competition, Score Line, and dataset sample freely. Sign in only when you
-            join or download.
+            upload or download.
           </p>
           <div className="corner-prompt-actions">
             <button
@@ -1578,7 +2305,7 @@ export default function ArenaShowcase() {
                 setAuthModal({
                   open: true,
                   mode: "login",
-                  reason: "Welcome back — test the mock login flow here.",
+                  reason: "Welcome back — sign in to your Arena account.",
                   pendingAction: null,
                 })
               }
@@ -1592,7 +2319,7 @@ export default function ArenaShowcase() {
                 setAuthModal({
                   open: true,
                   mode: "register",
-                  reason: "Create a mock player account to unlock gated buttons.",
+                  reason: "Create a player account to unlock submissions and downloads.",
                   pendingAction: null,
                 })
               }
@@ -1610,7 +2337,7 @@ export default function ArenaShowcase() {
         </aside>
       ) : null}
 
-      {/* 11. Contextual Auth Modal */}
+      {/* 5. Contextual Auth Modal */}
       {authModal.open ? (
         <div
           className="modal-backdrop"
@@ -1641,14 +2368,20 @@ export default function ArenaShowcase() {
               <button
                 type="button"
                 className={`modal-tab ${authModal.mode === "login" ? "is-active" : ""}`}
-                onClick={() => setAuthModal((prev) => ({ ...prev, mode: "login" }))}
+                onClick={() => {
+                  setAuthError("");
+                  setAuthModal((prev) => ({ ...prev, mode: "login" }));
+                }}
               >
                 Sign in
               </button>
               <button
                 type="button"
                 className={`modal-tab ${authModal.mode === "register" ? "is-active" : ""}`}
-                onClick={() => setAuthModal((prev) => ({ ...prev, mode: "register" }))}
+                onClick={() => {
+                  setAuthError("");
+                  setAuthModal((prev) => ({ ...prev, mode: "register" }));
+                }}
               >
                 Create account
               </button>
@@ -1705,19 +2438,25 @@ export default function ArenaShowcase() {
                 />
               </div>
 
+              {authError ? (
+                <p className="modal-note modal-error" role="alert">
+                  {authError}
+                </p>
+              ) : null}
+
               <button type="submit" className="btn btn-primary modal-submit">
-                {authModal.mode === "login" ? "Continue (mock)" : "Create demo account"}
+                {authModal.mode === "login" ? "Sign in" : "Create account"}
               </button>
             </form>
 
             <p className="modal-note">
-              Demo UI only — no credentials are sent anywhere.
+              Passwords are hashed server-side with ASP.NET Core Identity.
             </p>
           </div>
         </div>
       ) : null}
 
-      {/* 12. Toast */}
+      {/* 6. Toast */}
       {toast ? (
         <div className="arena-toast" role="status" aria-live="polite">
           <span className="arena-toast-dot" aria-hidden="true" />
